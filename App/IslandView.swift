@@ -16,10 +16,11 @@ enum Theme {
 struct PillButtonStyle: ButtonStyle {
     var fill: Color = Theme.card
     var fg: Color = .white
+    var height: CGFloat = 28
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 12).frame(height: 28)
+            .font(.system(size: height < 26 ? 11 : 12, weight: .semibold))
+            .padding(.horizontal, height < 26 ? 9 : 12).frame(height: height)
             .background(fill.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
             .foregroundStyle(fg)
             .contentShape(Capsule())
@@ -65,9 +66,9 @@ struct IslandView: View {
         ZStack(alignment: .top) {
             if state.expanded {
                 ExpandedView()
-                    .padding(.top, geometry.notchHeight + 4)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 16)
+                    .padding(.top, geometry.notchHeight + 2)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             } else {
                 CompactView(notchWidth: geometry.notchWidth)
@@ -77,8 +78,8 @@ struct IslandView: View {
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .background(Color.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 30 : 10,
-                                          bottomTrailingRadius: state.expanded ? 30 : 10,
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 24 : 10,
+                                          bottomTrailingRadius: state.expanded ? 24 : 10,
                                           style: .continuous))
         .shadow(color: .black.opacity(state.expanded ? 0.45 : 0), radius: 18, y: 8)
         .foregroundStyle(.white)
@@ -161,7 +162,7 @@ struct ExpandedView: View {
                 }
                 .transition(.opacity)
             } else {
-                Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow {
                         Quadrant(.music, "music.note") { MusicMini() }
                         Quadrant(.screenshots, "camera.viewfinder") { ShotsMini() }
@@ -198,24 +199,18 @@ struct Quadrant<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                Text(tab.rawValue.uppercased()).kerning(0.6)
-                Spacer()
+        content
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .topTrailing) {
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { state.focused = tab }
-                } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .buttonStyle(IconCircleStyle(size: 22))
+                } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .bold)) }
+                .buttonStyle(IconCircleStyle(size: 18))
                 .help("Open \(tab.rawValue)")
+                .padding(6)
             }
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(Theme.secondary)
-            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -225,22 +220,22 @@ struct MusicMini: View {
     @ObservedObject var music = MusicController.shared
     var body: some View {
         HStack(spacing: 12) {
-            Artwork(url: music.artworkURL, size: 72, radius: 12)
+            Artwork(url: music.artworkURL, size: 60, radius: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(music.title.isEmpty ? "Nothing playing" : music.title)
-                    .font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    .font(.system(size: 13, weight: .bold)).lineLimit(1).padding(.trailing, 18)
                 Text(music.artist.isEmpty ? (music.app.isEmpty ? "Music or Spotify" : music.app) : music.artist)
-                    .font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
-                Spacer(minLength: 4)
-                HStack(spacing: 8) {
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
+                Spacer(minLength: 2)
+                HStack(spacing: 6) {
                     Button { music.command("previous track") } label: { Image(systemName: "backward.fill") }
-                        .buttonStyle(IconCircleStyle(size: 30))
+                        .buttonStyle(IconCircleStyle(size: 24))
                     Button { music.command("playpause") } label: {
                         Image(systemName: music.playing ? "pause.fill" : "play.fill")
                     }
-                    .buttonStyle(IconCircleStyle(size: 36, primary: true))
+                    .buttonStyle(IconCircleStyle(size: 30, primary: true))
                     Button { music.command("next track") } label: { Image(systemName: "forward.fill") }
-                        .buttonStyle(IconCircleStyle(size: 30))
+                        .buttonStyle(IconCircleStyle(size: 24))
                     if music.playing { Equalizer() }
                 }
             }
@@ -253,8 +248,8 @@ struct ShotsMini: View {
     @ObservedObject var store = ScreenshotStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
                 shot(.full, "rectangle.inset.filled")
                 shot(.area, "rectangle.dashed")
                 shot(.window, "macwindow")
@@ -266,8 +261,8 @@ struct ShotsMini: View {
                     }
                     ForEach(store.recent.prefix(8), id: \.self) { url in
                         AsyncThumb(url: url)
-                            .frame(width: 66, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .frame(width: 50, height: 34)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                             .onTapGesture { ScreenshotStore.copy(url) }
                             .help("Drag into an app, or click to copy")
@@ -282,7 +277,7 @@ struct ShotsMini: View {
             state.setExpanded(false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.capture(m) }
         } label: { Label(m == .area ? "Area" : m == .full ? "Full" : "Window", systemImage: icon) }
-        .buttonStyle(PillButtonStyle())
+        .buttonStyle(PillButtonStyle(height: 24))
     }
 }
 
@@ -293,30 +288,30 @@ struct VaultMini: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(spacing: 4) {
-                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 20))
+                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 15))
                     .foregroundStyle(Theme.accent)
-                Text("Drop files").font(.system(size: 11, weight: .semibold))
+                Text("Drop").font(.system(size: 10, weight: .semibold))
             }
-            .frame(width: 92).frame(maxHeight: .infinity)
+            .frame(width: 58).frame(maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
                 .foregroundStyle(targeted ? Theme.accent : .white.opacity(0.25)))
             VStack(alignment: .leading, spacing: 4) {
                 if vault.exists {
-                    Text("\(vault.files.count) files").font(.system(size: 14, weight: .bold))
+                    Text("\(vault.files.count) files").font(.system(size: 13, weight: .bold))
                     Text("Clears in \(VaultTab.format(vault.remaining))")
                         .font(.system(size: 11)).foregroundStyle(Theme.orange)
                     HStack(spacing: -10) {
                         ForEach(vault.files.prefix(5), id: \.self) { url in
                             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable().frame(width: 30, height: 30)
+                                .resizable().frame(width: 24, height: 24)
                                 .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                         }
                     }
                 } else {
-                    Text("Temp vault").font(.system(size: 14, weight: .bold))
-                    Text("Files auto-delete after 24h").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                    Button("Create") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black))
+                    Text("Temp vault").font(.system(size: 13, weight: .bold))
+                    Text("Auto-deletes after 24h").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                    Button("Create") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black, height: 22))
                 }
             }
             Spacer(minLength: 0)
@@ -338,7 +333,8 @@ struct ControlsMini: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: "cup.and.saucer.fill")
-                    .frame(width: 32, height: 32)
+                    .font(.system(size: 11))
+                    .frame(width: 26, height: 26)
                     .background(awake.isOn ? Theme.orange : Theme.cardHi, in: Circle())
                     .foregroundStyle(awake.isOn ? .black : .white)
                 VStack(alignment: .leading, spacing: 1) {
@@ -348,9 +344,9 @@ struct ControlsMini: View {
                 }
             }
             HStack(spacing: 6) {
-                Button("Off") { awake.disable() }.buttonStyle(PillButtonStyle())
-                Button("1 hour") { awake.enable(minutes: 60) }.buttonStyle(PillButtonStyle())
-                Button("Until off") { awake.enable(minutes: nil) }.buttonStyle(PillButtonStyle())
+                Button("Off") { awake.disable() }.buttonStyle(PillButtonStyle(height: 24))
+                Button("1 hour") { awake.enable(minutes: 60) }.buttonStyle(PillButtonStyle(height: 24))
+                Button("Until off") { awake.enable(minutes: nil) }.buttonStyle(PillButtonStyle(height: 24))
             }
         }
     }
