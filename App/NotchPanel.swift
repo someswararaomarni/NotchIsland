@@ -9,6 +9,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
 final class IslandState: ObservableObject {
     @Published var expanded = false
     @Published var tab: IslandTab = .music
+    @Published var focused: IslandTab? = nil   // nil = 4-part grid
     var onExpandChange: ((Bool) -> Void)?
 
     func setExpanded(_ value: Bool) {
@@ -28,7 +29,7 @@ struct NotchGeometry {
         return 190
     }
     var notchHeight: CGFloat { max(screen.safeAreaInsets.top, 32) }
-    static let expandedSize = CGSize(width: 620, height: 270)
+    static let expandedSize = CGSize(width: 780, height: 380)
     var collapsedSize: CGSize { CGSize(width: notchWidth + 120, height: notchHeight) }
 }
 
