@@ -1,0 +1,46 @@
+# XcodeGen spec — run scripts/bootstrap.sh to (re)generate NotchIsland.xcodeproj
+name: NotchIsland
+options:
+  bundleIdPrefix: app.notchisland
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    ARCHS: "$(ARCHS_STANDARD)"          # arm64 + x86_64 (universal) in Release
+targets:
+  NotchIsland:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Resources
+        excludes: ["Info.plist", "*.entitlements"]
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleName: NotchIsland
+        CFBundleDisplayName: NotchIsland
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "14.0"
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: MIT License
+        NSAppleEventsUsageDescription: NotchIsland controls Music and Spotify to show what's playing and let you skip or pause.
+    entitlements:
+      path: Resources/NotchIsland.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.notchisland.NotchIsland
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"            # ad-hoc by default; release.sh re-signs with a Developer ID if you have one
+        DEVELOPMENT_TEAM: ""
+        COMBINE_HIDPI_IMAGES: YES

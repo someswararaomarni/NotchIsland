@@ -1,0 +1,20 @@
+cask "notchisland" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/__GH_USER__/NotchIsland/releases/download/v#{version}/NotchIsland-#{version}.zip"
+  name "NotchIsland"
+  desc "Dynamic Island for the Mac notch: music, screenshots, temp vault, controls"
+  homepage "https://github.com/__GH_USER__/NotchIsland"
+
+  depends_on macos: :sonoma
+
+  app "NotchIsland.app"
+__POSTFLIGHT__
+  uninstall quit: "app.notchisland.NotchIsland"
+
+  zap trash: [
+    "~/Library/Application Support/NotchIsland",
+    "~/Library/Preferences/app.notchisland.NotchIsland.plist",
+  ]
+end
