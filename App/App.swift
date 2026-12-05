@@ -20,6 +20,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = NotchPanel(state: state)
         panel.orderFrontRegardless()
         VaultStore.shared.cleanupExpired()
+        LocalServer.shared.start()
+        // When an agent needs you, pop the island open on its card for a few seconds.
+        ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
+            guard let self else { return }
+            self.state.focusedActivity = activity.id
+            self.state.setExpanded(true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                if !(self.panel.frame.contains(NSEvent.mouseLocation)) { self.state.setExpanded(false) }
+            }
+        }
         // Debug: NI_EXPANDED=music|screenshots|vault|controls opens the island on launch.
         if let t = ProcessInfo.processInfo.environment["NI_EXPANDED"] {
             state.tab = IslandTab.allCases.first { $0.rawValue.lowercased() == t } ?? .music

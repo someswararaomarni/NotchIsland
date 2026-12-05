@@ -16,6 +16,22 @@ open NotchIsland.xcodeproj
 
 The `.xcodeproj` is generated from `project.yml` and is not committed. Add new Swift files under `App/` and re-run `xcodegen generate`.
 
+## Live activities
+
+The island shows running tasks (AI agents, builds, downloads, timers) as a Live strip with progress rings.
+
+**Claude Code:** Controls → ⤢ → *Claude Code live activity* → **Set Up**. This adds hooks to `~/.claude/settings.json` (a backup is saved next to it) that post each step to the island. When Claude needs permission the island opens on its card.
+
+**Anything else:** post JSON to the local server (127.0.0.1 only):
+
+```bash
+curl -X POST localhost:7777/activity -d '{"id":"deploy","title":"Deploy","subtitle":"v2.4","progress":0.4,"icon":"hammer","color":"blue"}'
+curl -X POST localhost:7777/activity -d '{"id":"deploy","done":true}'      # finish (fades after 12 s)
+curl -X POST localhost:7777/activity -d '{"id":"deploy","remove":true}'    # remove now
+```
+
+Fields: `id` (required), `title`, `subtitle`, `progress` 0–1, `icon` (SF Symbol), `color` (blue, green, orange, red, purple, pink), `needsInput`, `detail`, `done`, `remove`.
+
 ## Permissions
 
 | Feature | Permission |
@@ -50,7 +66,8 @@ brew install --cask notchisland
 - [x] Phase 1: notch window, hover expand, music, screenshots + recent 20, temp vault, keep awake
 - [ ] Phase 2: screen recording (area, quality, system/mic audio), screenshot mini editor, scrolling capture
 - [ ] Phase 3: YouTube / YT Music / Netflix, display brightness + mirror/extend, sounds & haptics
-- [ ] Phase 4: live activities (Claude Code, calls, Pomodoro, downloads, AirPods, charging), calendar & reminders, clipboard, notes
+- [x] Live activities: Claude Code hooks, local activity API, glass UI
+- [ ] Phase 4: more live activities (calls, Pomodoro, downloads, AirPods, charging), calendar & reminders, clipboard, notes
 - [ ] Phase 5: messages, smart home, your-app notifications, AI usage, lock-screen player, lyrics, Spotify extras
 
 ## License

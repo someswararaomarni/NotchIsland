@@ -10,6 +10,7 @@ final class IslandState: ObservableObject {
     @Published var expanded = false
     @Published var tab: IslandTab = .music
     @Published var focused: IslandTab? = nil   // nil = 4-part grid
+    @Published var focusedActivity: String? = nil
     var onExpandChange: ((Bool) -> Void)?
 
     func setExpanded(_ value: Bool) {
@@ -65,7 +66,8 @@ final class NotchPanel: NSPanel {
 
     private func resize(expanded: Bool) {
         // Keep the window at expanded size while open; shrink after the collapse animation.
-        let size = expanded ? NotchGeometry.expandedSize : geometry.collapsedSize
+        let size = expanded ? CGSize(width: NotchGeometry.expandedSize.width, height: NotchGeometry.expandedSize.height + IslandView.liveStripHeight)
+                            : CGSize(width: geometry.collapsedSize.width + 90, height: geometry.collapsedSize.height)
         let sf = geometry.screen.frame
         let frame = NSRect(x: sf.midX - size.width / 2, y: sf.maxY - size.height,
                            width: size.width, height: size.height)
