@@ -101,8 +101,7 @@ struct IslandView: View {
 
     private var size: CGSize {
         if state.expanded {
-            let base = NotchGeometry.expandedSize
-            return CGSize(width: base.width, height: base.height + (live.activities.isEmpty ? 0 : Self.liveStripHeight))
+            return NotchGeometry.expandedSize
         }
         // The pill widens when an agent needs you.
         let extra: CGFloat = live.top?.needsInput == true ? 90 : 0
@@ -240,94 +239,138 @@ struct Equalizer: View {
     }
 }
 
-// MARK: - Expanded
+// MARK: - Expanded: chip row + horizontally paged cards
 
-struct ExpandedView: View {
-    @EnvironmentObject var state: IslandState
-    @ObservedObject var live = ActivityCenter.shared
-
-    private let spring = Animation.spring(response: 0.32, dampingFraction: 0.85)
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if !live.activities.isEmpty { LiveStrip() }
-            Group {
-                if let id = state.focusedActivity, let a = live.activities.first(where: { $0.id == id }) {
-                    ActivityCard(activity: a) { withAnimation(spring) { state.focusedActivity = nil } }
-                } else if let f = state.focused {
-                    VStack(spacing: 8) {
-                        HStack {
-                            Button { withAnimation(spring) { state.focused = nil } } label: {
-                                Image(systemName: "chevron.left")
-                            }
-                            .buttonStyle(IconCircleStyle(size: 24))
-                            Text(f.rawValue).font(.system(size: 13, weight: .bold))
-                            Spacer()
-                        }
-                        detail(f).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    }
-                } else {
-                    Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                        GridRow {
-                            Quadrant(.music) { MusicMini() }
-                            Quadrant(.screenshots) { ShotsMini() }
-                        }
-                        GridRow {
-                            Quadrant(.vault) { VaultMini() }
-                            Quadrant(.controls) { ControlsMini() }
-                        }
-                    }
-                }
-            }
-            .transition(.opacity)
+enum Page: Hashable {
+    case activity(String), music, screenshots, vault, controls
+    static let tools: [Page] = [.music, .screenshots, .vault, .controls]
+    var icon: String {
+        switch self {
+        case .music: return "music.note"
+        case .screenshots: return "camera.viewfinder"
+        case .vault: return "tray.full"
+        case .controls: return "slider.horizontal.3"
+        case .activity: return "sparkle"
         }
     }
-
-    @ViewBuilder private func detail(_ t: IslandTab) -> some View {
-        switch t {
-        case .music: MusicTab()
-        case .screenshots: ScreenshotsTab()
-        case .vault: VaultTab()
-        case .controls: ControlsTab()
+    var name: String {
+        switch self {
+        case .music: return "Music"
+        case .screenshots: return "Screenshots"
+        case .vault: return "Vault"
+        case .controls: return "Controls"
+        case .activity(let id): return id
         }
     }
 }
 
-// MARK: - Live strip + activity card
-
-struct LiveStrip: View {
+struct ExpandedView: View {
     @EnvironmentObject var state: IslandState
+    @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject var music = MusicController.shared
+    @State private var page: Page?
+
+    private var pages: [Page] { live.sorted.map { .activity($0.id) } + Page.tools }
+
+    /// Most important card: agent needing you → running activity → playing music → last viewed.
+    private var bestPage: Page {
+        if let id = state.focusedActivity, live.activities.contains(where: { $0.id == id }) { return .activity(id) }
+        if let top = live.top, !top.finished { return .activity(top.id) }
+        if music.playing { return .music }
+        return state.lastPage ?? .music
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ChipRow(pages: pages, selection: $page)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pages, id: \.self) { p in
+                        card(p)
+                            .padding(.horizontal, 1)
+                            .containerRelativeFrame(.horizontal)
+                            .id(p)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page)
+        }
+        .onAppear { page = bestPage }
+        .onChange(of: page) { _, new in
+            if let new, case .activity = new {} else if let new { state.lastPage = new }
+        }
+        .onChange(of: state.focusedActivity) { _, id in
+            if let id { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = .activity(id) } }
+        }
+    }
+
+    @ViewBuilder private func card(_ p: Page) -> some View {
+        Group {
+            switch p {
+            case .activity(let id):
+                if let a = live.activities.first(where: { $0.id == id }) {
+                    ActivityCard(activity: a) {}
+                } else { Color.clear }
+            case .music: MusicTab().padding(12).glass(18)
+            case .screenshots: ScreenshotsTab().padding(12).glass(18)
+            case .vault: VaultTab().padding(12).glass(18)
+            case .controls: ControlsTab()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Activities first (with progress rings), then the tool icons. Doubles as the page indicator.
+struct ChipRow: View {
+    let pages: [Page]
+    @Binding var selection: Page?
     @ObservedObject var live = ActivityCenter.shared
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(live.sorted) { a in
-                    Button {
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                            state.focusedActivity = state.focusedActivity == a.id ? nil : a.id
-                        }
-                    } label: {
-                        HStack(spacing: 7) {
-                            ActivityGlyph(activity: a, size: 22)
-                            Text(a.needsInput ? "\(a.title) needs you" : a.title).lineLimit(1)
-                            if a.needsInput {
-                                Circle().fill(Theme.red).frame(width: 6, height: 6).shadow(color: Theme.red, radius: 3)
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(live.sorted) { a in
+                        chip(.activity(a.id)) {
+                            HStack(spacing: 7) {
+                                ActivityGlyph(activity: a, size: 22)
+                                Text(a.needsInput ? "\(a.title) needs you" : a.title).lineLimit(1)
+                                if a.needsInput {
+                                    Circle().fill(Theme.red).frame(width: 6, height: 6).shadow(color: Theme.red, radius: 3)
+                                }
                             }
+                            .padding(.leading, 4).padding(.trailing, 11)
                         }
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.leading, 5).padding(.trailing, 12)
-                        .frame(height: 30)
-                        .background(Capsule().fill(Color.white.opacity(state.focusedActivity == a.id ? 0.16 : 0.07)))
-                        .overlay(Capsule().strokeBorder(a.needsInput ? Theme.red.opacity(0.6) : .white.opacity(0.09)))
-                        .contentShape(Capsule())
+                        .overlay(Capsule().strokeBorder(a.needsInput ? Theme.red.opacity(0.6) : .clear))
                     }
-                    .buttonStyle(.plain)
-                    .transition(.scale.combined(with: .opacity))
                 }
+            }
+            if !live.activities.isEmpty {
+                Rectangle().fill(Color.white.opacity(0.15)).frame(width: 1, height: 18)
+            }
+            ForEach(Page.tools, id: \.self) { p in
+                chip(p) { Image(systemName: p.icon).frame(width: 30) }
+                    .help(p.name)
             }
         }
         .frame(height: 30)
+    }
+
+    private func chip<L: View>(_ p: Page, @ViewBuilder label: () -> L) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selection = p }
+        } label: {
+            label()
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(selection == p ? .white : Theme.secondary)
+                .frame(height: 30)
+                .background(Capsule().fill(Color.white.opacity(selection == p ? 0.18 : 0.07)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -383,8 +426,6 @@ struct ActivityCard: View {
                     Button("Dismiss") { ActivityCenter.shared.remove(activity.id); onBack() }
                         .buttonStyle(PillButtonStyle(height: 26))
                     Spacer()
-                    Button(action: onBack) { Image(systemName: "chevron.left") }
-                        .buttonStyle(IconCircleStyle(size: 26))
                 }
             }
         }
@@ -415,171 +456,6 @@ struct ActivityCard: View {
     }
     private func focus(_ bundle: String) {
         NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.activate()
-    }
-}
-
-/// One of the four cards in the grid. The ⤢ button opens the full view.
-struct Quadrant<Content: View>: View {
-    @EnvironmentObject var state: IslandState
-    let tab: IslandTab
-    @ViewBuilder let content: Content
-
-    init(_ tab: IslandTab, @ViewBuilder content: () -> Content) {
-        self.tab = tab; self.content = content()
-    }
-
-    var body: some View {
-        content
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .glass(16)
-            .overlay(alignment: .topTrailing) {
-                Button {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { state.focused = tab }
-                } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .bold)) }
-                .buttonStyle(IconCircleStyle(size: 18))
-                .help("Open \(tab.rawValue)")
-                .padding(6)
-            }
-    }
-}
-
-// MARK: - Grid cards
-
-struct MusicMini: View {
-    @ObservedObject var music = MusicController.shared
-    var body: some View {
-        HStack(spacing: 12) {
-            Artwork(url: music.artworkURL, size: 60, radius: 10)
-                .shadow(color: Color(red: 0.86, green: 0.35, blue: 0.31).opacity(music.playing ? 0.5 : 0.25), radius: 10, y: 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(music.title.isEmpty ? "Nothing playing" : music.title)
-                    .font(.system(size: 13, weight: .bold)).lineLimit(1).padding(.trailing, 18)
-                Text(music.artist.isEmpty ? (music.app.isEmpty ? "Music or Spotify" : music.app) : music.artist)
-                    .font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
-                Spacer(minLength: 2)
-                HStack(spacing: 6) {
-                    Button { music.command("previous track") } label: { Image(systemName: "backward.fill") }
-                        .buttonStyle(IconCircleStyle(size: 24))
-                    Button { music.command("playpause") } label: {
-                        Image(systemName: music.playing ? "pause.fill" : "play.fill")
-                    }
-                    .buttonStyle(IconCircleStyle(size: 30, primary: true))
-                    Button { music.command("next track") } label: { Image(systemName: "forward.fill") }
-                        .buttonStyle(IconCircleStyle(size: 24))
-                    if music.playing { Equalizer() }
-                }
-            }
-        }
-    }
-}
-
-struct ShotsMini: View {
-    @EnvironmentObject var state: IslandState
-    @ObservedObject var store = ScreenshotStore.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                shot(.full, "rectangle.inset.filled")
-                shot(.area, "rectangle.dashed")
-                shot(.window, "macwindow")
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    if store.recent.isEmpty {
-                        Text("No screenshots yet").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                    }
-                    ForEach(store.recent.prefix(8), id: \.self) { url in
-                        AsyncThumb(url: url)
-                            .frame(width: 50, height: 34)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-                            .onTapGesture { ScreenshotStore.copy(url) }
-                            .help("Drag into an app, or click to copy")
-                    }
-                }
-            }
-        }
-    }
-
-    private func shot(_ m: CaptureMode, _ icon: String) -> some View {
-        Button {
-            state.setExpanded(false)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.capture(m) }
-        } label: { Label(m == .area ? "Area" : m == .full ? "Full" : "Window", systemImage: icon) }
-        .buttonStyle(PillButtonStyle(height: 24))
-    }
-}
-
-struct VaultMini: View {
-    @ObservedObject var vault = VaultStore.shared
-    @State private var targeted = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 4) {
-                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 15))
-                    .foregroundStyle(Theme.accent)
-                Text("Drop").font(.system(size: 10, weight: .semibold))
-            }
-            .frame(width: 58).frame(maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5]))
-                .foregroundStyle(targeted ? Theme.accent : .white.opacity(0.25)))
-            VStack(alignment: .leading, spacing: 4) {
-                if vault.exists {
-                    Text("\(vault.files.count) files").font(.system(size: 13, weight: .bold))
-                    Text("Clears in \(VaultTab.format(vault.remaining))")
-                        .font(.system(size: 11)).foregroundStyle(Theme.orange)
-                    HStack(spacing: -10) {
-                        ForEach(vault.files.prefix(5), id: \.self) { url in
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable().frame(width: 24, height: 24)
-                                .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-                        }
-                    }
-                } else {
-                    Text("Temp vault").font(.system(size: 13, weight: .bold))
-                    Text("Auto-deletes after 24h").font(.system(size: 10)).foregroundStyle(Theme.secondary)
-                    Button("Create") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black, height: 22))
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            for p in providers {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { DispatchQueue.main.async { vault.add([url]) } }
-                }
-            }
-            return true
-        }
-    }
-}
-
-struct ControlsMini: View {
-    @ObservedObject var awake = KeepAwake.shared
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 11))
-                    .frame(width: 26, height: 26)
-                    .background(awake.isOn ? Theme.orange : Theme.cardHi, in: Circle())
-                    .foregroundStyle(awake.isOn ? .black : .white)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Keep awake").font(.system(size: 13, weight: .bold))
-                    Text(awake.isOn ? "On" : "Off").font(.system(size: 11))
-                        .foregroundStyle(awake.isOn ? Theme.green : Theme.secondary)
-                }
-            }
-            HStack(spacing: 6) {
-                Button("Off") { awake.disable() }.buttonStyle(PillButtonStyle(height: 24))
-                Button("1 hour") { awake.enable(minutes: 60) }.buttonStyle(PillButtonStyle(height: 24))
-                Button("Until off") { awake.enable(minutes: nil) }.buttonStyle(PillButtonStyle(height: 24))
-            }
-        }
     }
 }
 

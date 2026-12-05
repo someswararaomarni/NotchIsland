@@ -11,6 +11,7 @@ final class IslandState: ObservableObject {
     @Published var tab: IslandTab = .music
     @Published var focused: IslandTab? = nil   // nil = 4-part grid
     @Published var focusedActivity: String? = nil
+    var lastPage: Page?
     var onExpandChange: ((Bool) -> Void)?
 
     func setExpanded(_ value: Bool) {
@@ -30,7 +31,7 @@ struct NotchGeometry {
         return 190
     }
     var notchHeight: CGFloat { max(screen.safeAreaInsets.top, 32) }
-    static let expandedSize = CGSize(width: 640, height: 240)
+    static let expandedSize = CGSize(width: 640, height: 250)
     var collapsedSize: CGSize { CGSize(width: notchWidth + 120, height: notchHeight) }
 }
 
