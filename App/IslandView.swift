@@ -1,6 +1,47 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Design tokens (match the approved canvas)
+
+enum Theme {
+    static let card = Color.white.opacity(0.08)
+    static let cardHi = Color.white.opacity(0.16)
+    static let secondary = Color.white.opacity(0.55)
+    static let accent = Color(red: 0.39, green: 0.82, blue: 1.0)      // #64d2ff
+    static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
+    static let red = Color(red: 1.0, green: 0.27, blue: 0.23)
+    static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
+}
+
+struct PillButtonStyle: ButtonStyle {
+    var fill: Color = Theme.card
+    var fg: Color = .white
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(fill.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
+            .foregroundStyle(fg)
+            .contentShape(Capsule())
+    }
+}
+
+struct IconCircleStyle: ButtonStyle {
+    var size: CGFloat = 40
+    var primary = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: primary ? 18 : 15, weight: .bold))
+            .frame(width: size, height: size)
+            .background(primary ? Color.white : Theme.card, in: Circle())
+            .foregroundStyle(primary ? .black : .white)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .contentShape(Circle())
+    }
+}
+
+// MARK: - Root
+
 struct IslandView: View {
     let geometry: NotchGeometry
     @EnvironmentObject var state: IslandState
@@ -12,36 +53,43 @@ struct IslandView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var size: CGSize {
+        state.expanded ? NotchGeometry.expandedSize
+                       : CGSize(width: geometry.collapsedSize.width, height: geometry.notchHeight)
     }
 
     private var island: some View {
         ZStack(alignment: .top) {
             if state.expanded {
                 ExpandedView()
-                    .padding(.top, geometry.notchHeight + 6)
-                    .padding([.horizontal, .bottom], 22)
-                    .transition(.opacity)
+                    .padding(.top, geometry.notchHeight + 4)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 16)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             } else {
                 CompactView(notchWidth: geometry.notchWidth)
                     .frame(height: geometry.notchHeight)
+                    .transition(.opacity)
             }
         }
-        .frame(width: state.expanded ? NotchGeometry.expandedSize.width : geometry.collapsedSize.width,
-               height: state.expanded ? NotchGeometry.expandedSize.height : geometry.notchHeight,
-               alignment: .top)
+        .frame(width: size.width, height: size.height, alignment: .top)
         .background(Color.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 36 : 12,
-                                          bottomTrailingRadius: state.expanded ? 36 : 12))
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 30 : 10,
+                                          bottomTrailingRadius: state.expanded ? 30 : 10,
+                                          style: .continuous))
+        .shadow(color: .black.opacity(state.expanded ? 0.45 : 0), radius: 18, y: 8)
         .foregroundStyle(.white)
         .onHover { inside in
             collapseWork?.cancel()
             if inside {
                 state.setExpanded(true)
             } else {
-                // Small delay so moving the pointer across the edge doesn't flicker.
                 let work = DispatchWorkItem { state.setExpanded(false) }
                 collapseWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
             }
         }
     }
@@ -57,18 +105,38 @@ struct CompactView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
-                if music.playing { Image(systemName: "waveform").foregroundStyle(.green) }
-                else if awake.isOn { Image(systemName: "cup.and.saucer.fill").foregroundStyle(.orange) }
+            HStack {
+                if music.playing {
+                    Artwork(url: music.artworkURL, size: 20, radius: 5)
+                } else if awake.isOn {
+                    Image(systemName: "cup.and.saucer.fill").foregroundStyle(Theme.orange)
+                }
             }
             .frame(width: 60)
             Spacer().frame(width: notchWidth)
-            HStack(spacing: 6) {
-                if vault.exists { Image(systemName: "tray.full.fill").foregroundStyle(.cyan) }
+            HStack {
+                if music.playing { Equalizer() }
+                else if vault.exists { Image(systemName: "tray.full.fill").foregroundStyle(Theme.accent) }
             }
             .frame(width: 60)
         }
-        .font(.system(size: 13, weight: .semibold))
+        .font(.system(size: 12, weight: .semibold))
+    }
+}
+
+struct Equalizer: View {
+    @State private var phase = false
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<4) { i in
+                Capsule().fill(Theme.green)
+                    .frame(width: 3, height: phase ? [10, 14, 7, 12][i] : [5, 8, 12, 6][i])
+            }
+        }
+        .frame(height: 14)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true)) { phase = true }
+        }
     }
 }
 
@@ -78,13 +146,8 @@ struct ExpandedView: View {
     @EnvironmentObject var state: IslandState
 
     var body: some View {
-        VStack(spacing: 14) {
-            Picker("", selection: $state.tab) {
-                ForEach(IslandTab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
+        VStack(spacing: 12) {
+            TabBar(selection: $state.tab)
             Group {
                 switch state.tab {
                 case .music: MusicTab()
@@ -93,8 +156,71 @@ struct ExpandedView: View {
                 case .controls: ControlsTab()
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+    }
+}
+
+struct TabBar: View {
+    @Binding var selection: IslandTab
+    @Namespace private var ns
+
+    private func icon(_ t: IslandTab) -> String {
+        switch t {
+        case .music: return "music.note"
+        case .screenshots: return "camera.viewfinder"
+        case .vault: return "tray.full"
+        case .controls: return "slider.horizontal.3"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(IslandTab.allCases) { t in
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { selection = t }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: icon(t))
+                        Text(t.rawValue)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selection == t ? .white : Theme.secondary)
+                    .frame(maxWidth: .infinity).frame(height: 28)
+                    .background {
+                        if selection == t {
+                            Capsule().fill(Theme.cardHi).matchedGeometryEffect(id: "tab", in: ns)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Theme.card, in: Capsule())
+    }
+}
+
+// MARK: - Music
+
+struct Artwork: View {
+    let url: URL?
+    var size: CGFloat
+    var radius: CGFloat
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.82, green: 0.35, blue: 0.29), Color(red: 0.36, green: 0.2, blue: 0.55)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let url {
+                AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+            } else {
+                Image(systemName: "music.note").font(.system(size: size * 0.4, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -103,71 +229,114 @@ struct MusicTab: View {
 
     var body: some View {
         if music.app.isEmpty {
-            Text("Open Music or Spotify to see what's playing.").foregroundStyle(.secondary)
-        } else {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(music.app.uppercased()).font(.caption).foregroundStyle(.secondary)
-                Text(music.title.isEmpty ? "Not playing" : music.title).font(.title2.bold()).lineLimit(1)
-                Text(music.artist).foregroundStyle(.secondary).lineLimit(1)
-                HStack(spacing: 18) {
-                    roundButton("backward.fill") { music.command("previous track") }
-                    roundButton(music.playing ? "pause.fill" : "play.fill", big: true) { music.command("playpause") }
-                    roundButton("forward.fill") { music.command("next track") }
+            HStack(spacing: 16) {
+                Artwork(url: nil, size: 96, radius: 16)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Nothing playing").font(.system(size: 18, weight: .bold))
+                    Text("Start a song in Music or Spotify.").foregroundStyle(Theme.secondary)
+                    HStack {
+                        Button("Open Music") { open("com.apple.Music") }.buttonStyle(PillButtonStyle())
+                        Button("Open Spotify") { open("com.spotify.client") }.buttonStyle(PillButtonStyle())
+                    }
                 }
-                .frame(maxWidth: .infinity)
+                Spacer()
             }
+            .frame(maxHeight: .infinity)
+        } else {
+            HStack(spacing: 18) {
+                Artwork(url: music.artworkURL, size: 112, radius: 18)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(music.app.uppercased())
+                        .font(.system(size: 10, weight: .semibold)).kerning(0.8)
+                        .foregroundStyle(Theme.secondary)
+                    Text(music.title.isEmpty ? "Not playing" : music.title)
+                        .font(.system(size: 18, weight: .bold)).lineLimit(1)
+                    Text(music.artist).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    HStack(spacing: 14) {
+                        Button { music.command("previous track") } label: { Image(systemName: "backward.fill") }
+                            .buttonStyle(IconCircleStyle())
+                        Button { music.command("playpause") } label: {
+                            Image(systemName: music.playing ? "pause.fill" : "play.fill")
+                        }
+                        .buttonStyle(IconCircleStyle(size: 48, primary: true))
+                        Button { music.command("next track") } label: { Image(systemName: "forward.fill") }
+                            .buttonStyle(IconCircleStyle())
+                        Spacer()
+                        if music.playing { Equalizer() }
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
         }
     }
 
-    private func roundButton(_ icon: String, big: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .frame(width: big ? 56 : 46, height: big ? 56 : 46)
-                .background(big ? Color.white : Color.white.opacity(0.12), in: Circle())
-                .foregroundStyle(big ? .black : .white)
+    private func open(_ bundle: String) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
-        .buttonStyle(.plain)
     }
 }
+
+// MARK: - Screenshots
 
 struct ScreenshotsTab: View {
     @EnvironmentObject var state: IslandState
     @ObservedObject var store = ScreenshotStore.shared
     @State private var mode: CaptureMode = .area
-    @State private var showRecent = true
     @State private var toast = ""
 
+    private func icon(_ m: CaptureMode) -> String {
+        switch m {
+        case .full: return "rectangle.inset.filled"
+        case .area: return "rectangle.dashed"
+        case .window: return "macwindow"
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Picker("", selection: $mode) {
-                    ForEach(CaptureMode.allCases) { Text($0.rawValue).tag($0) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                ForEach(CaptureMode.allCases) { m in
+                    Button { mode = m } label: {
+                        Label(m.rawValue, systemImage: icon(m))
+                    }
+                    .buttonStyle(PillButtonStyle(fill: mode == m ? Theme.cardHi : Theme.card,
+                                                 fg: mode == m ? .white : Theme.secondary))
+                    .overlay(Capsule().strokeBorder(mode == m ? Theme.accent : .clear, lineWidth: 1.5))
                 }
-                .pickerStyle(.segmented).labelsHidden()
-                Button("Capture") {
-                    state.setExpanded(false) // get the island out of the shot
+                Spacer()
+                Button {
+                    state.setExpanded(false)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         store.capture(mode) { toast = "Saved & copied" }
                     }
-                }
-                .keyboardShortcut(.defaultAction)
-                Button(showRecent ? "Hide recent" : "Recent (\(store.recent.count))") { showRecent.toggle() }
+                } label: { Label("Capture", systemImage: "camera.fill") }
+                .buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black))
             }
-            if showRecent {
-                HStack {
-                    Text("RECENT (\(store.recent.count)/\(ScreenshotStore.limit)) · drag into any app")
-                    Spacer()
-                    Text(toast)
-                }
-                .font(.caption).foregroundStyle(.secondary)
-                ScrollView(.horizontal) {
+
+            HStack {
+                Text("RECENT · \(store.recent.count)/\(ScreenshotStore.limit)")
+                    .font(.system(size: 10, weight: .semibold)).kerning(0.6)
+                Text("drag into any app").font(.system(size: 10))
+                Spacer()
+                Text(toast).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.green)
+            }
+            .foregroundStyle(Theme.secondary)
+
+            if store.recent.isEmpty {
+                Text("No screenshots yet. Press Capture.")
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 10) {
                         ForEach(store.recent, id: \.self) { url in
                             ShotThumb(url: url) { toast = "Copied, paste with ⌘V" }
                         }
                     }
                 }
-                .frame(height: 150)
             }
         }
     }
@@ -176,20 +345,26 @@ struct ScreenshotsTab: View {
 struct ShotThumb: View {
     let url: URL
     var onCopy: () -> Void
+    @State private var hover = false
 
     var body: some View {
-        VStack(spacing: 6) {
-            AsyncThumb(url: url)
-                .frame(width: 150, height: 100)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-            HStack(spacing: 4) {
-                Button("Copy") { ScreenshotStore.copy(url); onCopy() }
-                Button("Open") { NSWorkspace.shared.open(url) }
-                Button(role: .destructive) { ScreenshotStore.shared.delete(url) } label: { Image(systemName: "trash") }
+        AsyncThumb(url: url)
+            .frame(width: 136, height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .bottom) {
+                if hover {
+                    HStack(spacing: 4) {
+                        Button("Copy") { ScreenshotStore.copy(url); onCopy() }
+                        Button("Open") { NSWorkspace.shared.open(url) }
+                        Button { ScreenshotStore.shared.delete(url) } label: { Image(systemName: "trash") }
+                    }
+                    .buttonStyle(PillButtonStyle(fill: .black.opacity(0.7)))
+                    .padding(6)
+                }
             }
-            .controlSize(.small)
-        }
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
+            .onHover { hover = $0 }
+            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
     }
 }
 
@@ -199,61 +374,79 @@ struct AsyncThumb: View {
 
     var body: some View {
         ZStack {
-            Color.white.opacity(0.08)
+            Theme.card
             if let image { Image(nsImage: image).resizable().scaledToFill() }
         }
         .task(id: url) {
-            image = await Task.detached(priority: .utility) { NSImage(contentsOf: url) }.value
+            image = await Task.detached(priority: .utility) { () -> NSImage? in
+                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 400] as CFDictionary)
+                else { return nil }
+                return NSImage(cgImage: cg, size: .zero)
+            }.value
         }
     }
 }
+
+// MARK: - Vault
 
 struct VaultTab: View {
     @ObservedObject var vault = VaultStore.shared
     @State private var targeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
             if !vault.exists {
                 VStack(spacing: 10) {
-                    Text("Temporary vault").font(.headline)
+                    Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 28)).foregroundStyle(Theme.accent)
+                    Text("Temporary vault").font(.system(size: 16, weight: .bold))
                     Text("Park files for uploads. Everything is deleted after 24 hours.")
-                        .foregroundStyle(.secondary)
-                    Button("Create vault") { vault.create() }
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    Button("Create vault") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black))
                 }
-                .frame(maxWidth: .infinity, minHeight: 120)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HStack {
-                    Text("Vault · \(vault.files.count) files").bold()
-                    Spacer()
-                    Text("Auto-clears in \(Self.format(vault.remaining))").foregroundStyle(.orange)
-                    Button("Clear now", role: .destructive) { vault.clear() }
-                }
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(vault.files, id: \.self) { url in
-                            HStack {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                    .resizable().frame(width: 28, height: 28)
-                                Text(url.lastPathComponent).lineLimit(1)
-                                Spacer()
-                                Button { vault.remove(url) } label: { Image(systemName: "xmark") }
-                                    .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("\(vault.files.count) files").font(.system(size: 13, weight: .bold))
+                        Text("· clears in \(Self.format(vault.remaining))")
+                            .font(.system(size: 12)).foregroundStyle(Theme.orange)
+                        Spacer()
+                        Button("Clear now") { vault.clear() }.buttonStyle(PillButtonStyle(fg: Theme.red))
+                    }
+                    if vault.files.isEmpty {
+                        Text("Drop files here")
+                            .foregroundStyle(Theme.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6])).foregroundStyle(.white.opacity(0.25)))
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 10) {
+                                ForEach(vault.files, id: \.self) { url in
+                                    VStack(spacing: 6) {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                            .resizable().frame(width: 48, height: 48)
+                                        Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(2)
+                                            .multilineTextAlignment(.center)
+                                    }
+                                    .frame(width: 96, height: 104)
+                                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(alignment: .topTrailing) {
+                                        Button { vault.remove(url) } label: { Image(systemName: "xmark") }
+                                            .buttonStyle(IconCircleStyle(size: 20)).padding(4)
+                                    }
+                                    .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                                }
                             }
-                            .padding(8)
-                            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                            .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                         }
                     }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6]))
-                .foregroundStyle(targeted ? Color.cyan : Color.clear)
-        )
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(targeted ? Theme.accent : .clear, lineWidth: 2))
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
             for p in providers {
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -270,31 +463,44 @@ struct VaultTab: View {
     }
 }
 
+// MARK: - Controls
+
 struct ControlsTab: View {
     @ObservedObject var awake = KeepAwake.shared
-    private let options: [(String, Int?)] = [("30 min", 30), ("1 hour", 60), ("Until I turn off", nil)]
+    private let options: [(String, Int?)] = [("30 min", 30), ("1 hour", 60), ("Until off", nil)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Keep awake").font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 18))
+                    .frame(width: 40, height: 40)
+                    .background(awake.isOn ? Theme.orange : Theme.card, in: Circle())
+                    .foregroundStyle(awake.isOn ? .black : .white)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Keep awake").font(.system(size: 14, weight: .bold))
+                    Text(status).font(.system(size: 12)).foregroundStyle(awake.isOn ? Theme.green : Theme.secondary)
+                }
                 Spacer()
-                Text(status).foregroundStyle(awake.isOn ? .green : .secondary)
             }
-            HStack {
+            HStack(spacing: 6) {
                 Button("Off") { awake.disable() }
+                    .buttonStyle(PillButtonStyle(fill: awake.isOn ? Theme.card : Theme.cardHi))
                 ForEach(options, id: \.0) { opt in
-                    Button(opt.0) { awake.enable(minutes: opt.1) }
+                    Button(opt.0) { awake.enable(minutes: opt.1) }.buttonStyle(PillButtonStyle())
                 }
             }
-            Text("Display, video media, sounds and haptics come in the next phase.")
-                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text("Display, video, sounds & haptics arrive in phase 3.")
+                .font(.system(size: 11)).foregroundStyle(Theme.secondary)
         }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var status: String {
         guard let u = awake.until else { return "Off" }
-        if u == .distantFuture { return "On" }
+        if u == .distantFuture { return "On until you turn it off" }
         return "On until \(u.formatted(date: .omitted, time: .shortened))"
     }
 }

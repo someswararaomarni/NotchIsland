@@ -28,7 +28,7 @@ struct NotchGeometry {
         return 190
     }
     var notchHeight: CGFloat { max(screen.safeAreaInsets.top, 32) }
-    static let expandedSize = CGSize(width: 760, height: 440)
+    static let expandedSize = CGSize(width: 620, height: 270)
     var collapsedSize: CGSize { CGSize(width: notchWidth + 120, height: notchHeight) }
 }
 

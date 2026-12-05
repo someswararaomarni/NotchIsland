@@ -187,6 +187,7 @@ final class MusicController: ObservableObject {
     @Published var artist = ""
     @Published var playing = false
     @Published var app = ""
+    @Published var artworkURL: URL?
     private var timer: Timer?
 
     private init() {
@@ -210,7 +211,9 @@ final class MusicController: ObservableObject {
         let script = """
         tell application "\(t)"
           if player state is stopped then return "||stopped"
-          return (name of current track) & "|" & (artist of current track) & "|" & (player state as string)
+          set extra to ""
+          \(t == "Spotify" ? "set extra to artwork url of current track" : "")
+          return (name of current track) & "|" & (artist of current track) & "|" & (player state as string) & "|" & extra
         end tell
         """
         DispatchQueue.global(qos: .utility).async {
@@ -221,6 +224,7 @@ final class MusicController: ObservableObject {
                 self.title = parts.first ?? ""
                 self.artist = parts.count > 1 ? parts[1] : ""
                 self.playing = parts.count > 2 && parts[2] == "playing"
+                self.artworkURL = parts.count > 3 ? URL(string: parts[3]) : nil
             }
         }
     }
