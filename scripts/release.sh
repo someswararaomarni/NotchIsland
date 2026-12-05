@@ -30,7 +30,7 @@ fi
 STAGE=$(mktemp -d); cp -R dist/NotchIsland.app "$STAGE/"; ln -s /Applications "$STAGE/Applications"
 hdiutil create -volname NotchIsland -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGE"
-[ -n "${NOTARIZED:-}" ] && { xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait; xcrun stapler staple "$DMG"; }
+if [ -n "${NOTARIZED:-}" ]; then xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait && xcrun stapler staple "$DMG"; fi
 
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 

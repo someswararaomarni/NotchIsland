@@ -14,16 +14,18 @@ rm -rf build dist && mkdir -p dist
 xcodebuild -project NotchIsland.xcodeproj -scheme NotchIsland -configuration Release \
   -derivedDataPath build -destination 'generic/platform=macOS' \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
-  ONLY_ACTIVE_ARCH=NO build | xcbeautify 2>/dev/null || true
+  ONLY_ACTIVE_ARCH=NO build -quiet
 
 APP_SRC="build/Build/Products/Release/NotchIsland.app"
-[ -d "$APP_SRC" ] || { echo "Build failed — rerun without '| xcbeautify' to see errors"; exit 1; }
+[ -d "$APP_SRC" ] || { echo "Build failed — see errors above"; exit 1; }
 cp -R "$APP_SRC" dist/
 
 IDENTITY="${DEVELOPER_ID:--}"
 codesign --force --deep --options runtime --timestamp=none \
   --entitlements Resources/NotchIsland.entitlements --sign "$IDENTITY" dist/NotchIsland.app
-[ "$IDENTITY" != "-" ] && codesign --force --options runtime --timestamp \
-  --entitlements Resources/NotchIsland.entitlements --sign "$IDENTITY" dist/NotchIsland.app
+if [ "$IDENTITY" != "-" ]; then
+  codesign --force --options runtime --timestamp \
+    --entitlements Resources/NotchIsland.entitlements --sign "$IDENTITY" dist/NotchIsland.app
+fi
 codesign --verify --strict dist/NotchIsland.app
 echo "Built dist/NotchIsland.app ($VERSION, signed: $IDENTITY)"

@@ -7,3 +7,6 @@ DerivedData/
 xcuserdata/
 *.xcuserstate
 .env
+
+# XcodeGen writes Info.plist and entitlements here from project.yml
+Resources/
