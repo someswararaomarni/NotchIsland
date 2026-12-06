@@ -14,7 +14,7 @@ final class NowPlaying {
         var artwork: URL?
 
         /// Elapsed time right now, extrapolated from the last report.
-        var position: Double { playing ? elapsed + Date().timeIntervalSince(timestamp) * max(rate, 1) : elapsed }
+        var position: Double { playing ? elapsed + Date().timeIntervalSince(timestamp) * (rate > 0 ? rate : 1) : elapsed }
     }
 
     private(set) var latest: Info?
@@ -69,7 +69,8 @@ final class NowPlaying {
             i.elapsed = (j["elapsed"] as? NSNumber)?.doubleValue ?? 0
             i.rate = (j["rate"] as? NSNumber)?.doubleValue ?? 0
             i.timestamp = Date(timeIntervalSince1970: (j["timestamp"] as? NSNumber)?.doubleValue ?? Date().timeIntervalSince1970)
-            i.playing = (j["playing"] as? NSNumber)?.boolValue ?? false
+            // Playing only if the app says so AND the playback rate isn't 0 (Chrome keeps "playing" ghosts).
+            i.playing = ((j["playing"] as? NSNumber)?.boolValue ?? false) && i.rate != 0
             i.pid = (j["pid"] as? NSNumber)?.int32Value ?? 0
             i.bundle = j["bundle"] as? String ?? ""
             if let a = j["artwork"] as? String, !a.isEmpty { i.artwork = URL(fileURLWithPath: a) }

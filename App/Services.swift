@@ -252,6 +252,9 @@ final class MusicController: ObservableObject {
     @Published var browserHint: String?      // set when a browser blocks JavaScript from Apple Events
     @Published private(set) var browser: BrowserMedia.State?
     @Published private(set) var sourceBundle: String?   // app the media plays in (for its icon)
+    @Published private(set) var resumable: (title: String, app: String)?   // old paused media, offered as "Resume"
+    private var lastPlayed: [String: Date] = [:]
+    private static let staleAfter: TimeInterval = 600     // paused longer than 10 min → not "now playing"
     @Published private(set) var system: NowPlaying.Info?
     private var timer: Timer?
     private var busy = false
@@ -292,9 +295,17 @@ final class MusicController: ObservableObject {
         let sys = system
         DispatchQueue.global(qos: .utility).async {
             // 0. System Now Playing (any app or website) is the main source when the bridge works.
-            if let n = sys, !n.title.isEmpty {
-                var b: BrowserMedia.State?
-                if BrowserMedia.isBrowser(n.bundle) { b = BrowserMedia.poll() }   // site + extras (skip ad…)
+            var sysInfo = sys
+            var b: BrowserMedia.State?
+            if let n = sysInfo, BrowserMedia.isBrowser(n.bundle) {
+                b = BrowserMedia.poll()   // site + extras (skip ad…)
+                // Browser "now playing" without any media tab is a ghost from a closed/left tab: ignore it.
+                // (If the browser blocks our check, we can't verify, so keep it only while actually playing.)
+                let browserName = BrowserMedia.browsers.first { $0.bundle == n.bundle }?.name ?? ""
+                let canVerify = !BrowserMedia.blocked.contains(browserName)
+                if b == nil && (canVerify || !n.playing) { sysInfo = nil }
+            }
+            if let n = sysInfo, !n.title.isEmpty {
                 let appName = b?.site.rawValue
                     ?? NSRunningApplication(processIdentifier: n.pid)?.localizedName
                     ?? "Now Playing"
@@ -318,6 +329,7 @@ final class MusicController: ObservableObject {
                     self.adShowing = b?.adShowing ?? false
                     self.sourceBundle = n.bundle
                     self.browserHint = b == nil && BrowserMedia.isBrowser(n.bundle) ? hint : nil
+                    self.applyStaleRule()
                 }
                 return
             }
@@ -349,6 +361,7 @@ final class MusicController: ObservableObject {
                 self.browserHint = hint
                 self.sourceBundle = snap.browser?.browser.bundle
                     ?? (snap.app == "Spotify" ? "com.spotify.client" : snap.app == "Music" ? "com.apple.Music" : nil)
+                self.applyStaleRule()
             }
         }
     }
@@ -393,6 +406,30 @@ final class MusicController: ObservableObject {
             _ = Self.run("tell application \"\(t)\" to \(cmd)")
             DispatchQueue.main.async { self.refresh() }
         }
+    }
+
+    /// Paused media that hasn't played for a while (or not since launch) is shown as "Resume", not as now playing.
+    private func applyStaleRule() {
+        guard !title.isEmpty else { resumable = nil; return }
+        let key = app + "|" + title
+        if playing { lastPlayed[key] = Date(); resumable = nil; return }
+        let stale = lastPlayed[key].map { Date().timeIntervalSince($0) > Self.staleAfter } ?? true
+        if stale {
+            resumable = (title, app)
+            title = ""; artist = ""; artworkURL = nil; duration = 0; position = 0
+        } else {
+            resumable = nil
+        }
+    }
+
+    /// Resumes the old paused media offered on the picker.
+    func resume() {
+        guard let r = resumable else { return }
+        lastPlayed[r.app + "|" + r.title] = Date()
+        if system != nil { NowPlaying.shared.send(.play) }
+        else if let b = browser { browserCommand(.toggle, b) }
+        else if !app.isEmpty { _ = Self.run("tell application \"\(app)\" to play") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refresh() }
     }
 
     func seek(by delta: Double) {

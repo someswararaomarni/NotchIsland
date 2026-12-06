@@ -50,7 +50,7 @@ static void emit(void) {
                 o[@"album"] = d[@"kMRMediaRemoteNowPlayingInfoAlbum"] ?: @"";
                 o[@"duration"] = d[@"kMRMediaRemoteNowPlayingInfoDuration"] ?: @0;
                 o[@"elapsed"] = d[@"kMRMediaRemoteNowPlayingInfoElapsedTime"] ?: @0;
-                o[@"rate"] = d[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"] ?: @0;
+                o[@"rate"] = d[@"kMRMediaRemoteNowPlayingInfoPlaybackRate"] ?: @(-1);   // -1 = not reported
                 NSDate *ts = d[@"kMRMediaRemoteNowPlayingInfoTimestamp"];
                 o[@"timestamp"] = @(ts ? ts.timeIntervalSince1970 : NSDate.date.timeIntervalSince1970);
                 o[@"playing"] = @(isPlaying);

@@ -738,6 +738,13 @@ struct MusicTab: View {
                         Text(source == nil ? "Choose where you listen:" : "Open \(source!.name), or pick another:")
                             .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                     }
+                    if let r = music.resumable {
+                        Button { Haptics.tick(); music.resume() } label: {
+                            Label("Resume: \(r.title)", systemImage: "play.fill").lineLimit(1)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Paused in \(r.app)")
+                    }
                     HStack(spacing: 6) {
                         ForEach(MusicSource.allCases) { src in
                             SelectPill(title: src.name, icon: src.icon, selected: source == src, tint: src.tint) {
