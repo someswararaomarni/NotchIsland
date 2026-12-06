@@ -135,6 +135,10 @@ struct IslandView: View {
     @ObservedObject var music = MusicController.shared
     @ObservedObject var tint = Tint.shared
     @State private var collapseWork: DispatchWorkItem?
+    @State private var breathe = false
+
+    /// Something worth colouring the pill for: media playing or a running task.
+    private var isActive: Bool { music.playing || (live.top.map { !$0.finished } ?? false) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -205,10 +209,29 @@ struct IslandView: View {
                                           style: .continuous))
         .overlay(
             UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12, style: .continuous)
-                .strokeBorder(Theme.orange.opacity(!state.expanded && live.top?.needsInput == true ? 0.8 : 0), lineWidth: 1)
+                .strokeBorder(tint.color.opacity(!state.expanded && isActive ? (live.top?.needsInput == true ? 0.9 : 0.45) : 0),
+                              lineWidth: 1)
+                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
         )
-        .shadow(color: state.expanded ? .black.opacity(0.5) : glow.opacity(live.top?.needsInput == true ? 0.6 : 0),
-                radius: 18, y: 8)
+        .overlay {
+            // Collapsed + active: tinted side glow inside the pill edges.
+            if !state.expanded && isActive {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [tint.color.opacity(0.42), .clear], startPoint: .leading, endPoint: .trailing)
+                    Color.clear.frame(width: geometry.notchWidth * 0.6)
+                    LinearGradient(colors: [.clear, tint.color.opacity(0.42)], startPoint: .leading, endPoint: .trailing)
+                }
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12, style: .continuous))
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+            }
+        }
+        .shadow(color: state.expanded ? .black.opacity(0.5)
+                                      : tint.color.opacity(isActive ? (breathe ? 0.85 : 0.45) : 0),
+                radius: state.expanded ? 18 : (breathe ? 14 : 9), y: state.expanded ? 8 : 4)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { breathe = true }
+        }
         .foregroundStyle(.white)
         .animation(Motion.morph, value: size)
         .onHover { inside in
@@ -242,7 +265,7 @@ struct CompactView: View {
                 if let a = acts.first {
                     ActivityGlyph(activity: a, size: 20)
                     Text(a.needsInput ? "Needs you" : shortStatus(a))
-                        .foregroundStyle(a.needsInput ? Theme.orange : .white)
+                        .foregroundStyle(a.needsInput ? Theme.orange : a.color)
                         .lineLimit(1)
                 } else if music.playing {
                     Artwork(url: music.artworkURL, size: 20, radius: 5)
@@ -314,10 +337,11 @@ enum AppIcons {
 
 struct Equalizer: View {
     @State private var phase = false
+    @ObservedObject private var tint = Tint.shared
     var body: some View {
         HStack(alignment: .bottom, spacing: 2) {
             ForEach(0..<4) { i in
-                Capsule().fill(Theme.green)
+                Capsule().fill(tint.color)
                     .frame(width: 3, height: phase ? [10, 14, 7, 12][i] : [5, 8, 12, 6][i])
             }
         }
