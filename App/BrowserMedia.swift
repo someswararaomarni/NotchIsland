@@ -45,6 +45,10 @@ enum BrowserMedia {
         var adShowing: Bool
     }
 
+    /// Last real title per tab URL (Netflix removes the title from the page while controls are hidden).
+    private static var remembered: [String: (String, String)] = [:]
+    private static let generic: Set<String> = ["Netflix", "Prime Video", "Amazon Prime Video", "Disney+ Hotstar", "JioHotstar", "Hotstar", ""]
+
     /// Browsers where JavaScript from Apple Events is turned off (so we can show a hint).
     private(set) static var blocked: Set<String> = []
 
@@ -56,7 +60,13 @@ enum BrowserMedia {
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
     var t=(m&&m.title)||document.title.replace(/ - YouTube( Music)?$/,'');\
     var a=(m&&m.artist)||'';var art='';\
+    var nf=document.querySelector('[data-uia=video-title]');\
+    if(nf){var h=nf.querySelector('h4');t=(h?h.textContent:nf.textContent)||t;\
+    var sp=[].slice.call(nf.querySelectorAll('span')).map(function(x){return x.textContent;}).filter(Boolean);if(sp.length)a=sp.join(' · ');}\
+    var pt=document.querySelector('.atvwebplayersdk-title-text');if(pt&&pt.textContent){t=pt.textContent;\
+    var ps=document.querySelector('.atvwebplayersdk-subtitle-text');a=ps?ps.textContent:a;}\
     if(m&&m.artwork&&m.artwork.length){art=m.artwork[m.artwork.length-1].src;}\
+    if(location.host.indexOf('netflix')>=0){var sc=document.createElement('script');sc.textContent="try{var api=netflix.appContext.state.playerApp.getAPI();var vp=api.videoPlayer;var pl=vp.getVideoPlayerBySessionId(vp.getAllPlayerSessionIds()[0]);var md=api.getVideoMetadataByVideoId(pl.getMovieId());var v=md.getVideo()._video;var c=(md.getCurrentVideo()||{})._video;var art=(v.artwork&&v.artwork[0]&&v.artwork[0].url)||(v.boxart&&v.boxart[0]&&v.boxart[0].url)||'';var sub='';if(v.type==='show'&&c){var sn='';try{md.getAllSeasons().forEach(function(x){var sv=x._season||x;(sv.episodes||[]).forEach(function(e){var ev=e._video||e;if(ev.id===c.id){sn=sv.seq;}});});}catch(e){}sub=(sn?'S'+sn+':':'')+'E'+c.seq+' · '+c.title;}else if(v.year){sub=''+v.year;}document.documentElement.setAttribute('data-ni-meta',JSON.stringify({title:v.title,sub:sub,art:art}));}catch(e){}";document.documentElement.appendChild(sc);sc.remove();var nm=document.documentElement.getAttribute('data-ni-meta');if(nm){try{var o=JSON.parse(nm);if(o.title){t=o.title;a=o.sub||a;art=o.art||art;}}catch(e){}}}\
     var ad=document.querySelector('.ad-showing')?'1':'0';\
     return [t,a,v.paused?'paused':'playing',v.currentTime,isFinite(v.duration)?v.duration:0,art,ad].join('\(sep)');})()
     """
@@ -69,7 +79,14 @@ enum BrowserMedia {
                 guard let site = Site.from(url: url) else { continue }
                 let p = raw.components(separatedBy: sep)
                 guard p.count >= 7 else { continue }
-                let s = State(browser: b, site: site, title: p[0], artist: p[1], playing: p[2] == "playing",
+                var title = p[0], artist = p[1]
+                let key = String(url.prefix(while: { $0 != "?" }))
+                if generic.contains(title.trimmingCharacters(in: .whitespaces)), let r = remembered[key] {
+                    title = r.0; artist = r.1
+                } else if !generic.contains(title) {
+                    remembered[key] = (title, artist)
+                }
+                let s = State(browser: b, site: site, title: title, artist: artist, playing: p[2] == "playing",
                               position: Double(p[3]) ?? 0, duration: Double(p[4]) ?? 0,
                               artwork: URL(string: p[5]), adShowing: p[6] == "1")
                 if s.playing { return s }

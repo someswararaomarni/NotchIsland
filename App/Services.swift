@@ -299,13 +299,18 @@ final class MusicController: ObservableObject {
                     ?? NSRunningApplication(processIdentifier: n.pid)?.localizedName
                     ?? "Now Playing"
                 let hint = BrowserMedia.blocked.first.map { BrowserMedia.enableHint(for: $0) }
+                // OTT sites (Netflix, Prime, Hotstar) give macOS only a generic title and the browser icon:
+                // use the title read from the page, and drop the browser icon as artwork.
+                let ott = b.map { [.netflix, .prime, .hotstar].contains($0.site) } ?? false
+                let pageTitle = b?.title ?? ""
+                let usepage = b != nil && !pageTitle.isEmpty && (ott || n.title == b?.site.rawValue)
                 DispatchQueue.main.async {
                     self.busy = false
                     self.app = appName
-                    self.title = n.title
-                    self.artist = n.artist.isEmpty ? n.album : n.artist
+                    self.title = usepage ? pageTitle : n.title
+                    self.artist = usepage ? (b?.artist ?? "") : (n.artist.isEmpty ? n.album : n.artist)
                     self.playing = n.playing
-                    self.artworkURL = n.artwork ?? b?.artwork
+                    self.artworkURL = ott ? b?.artwork : (n.artwork ?? b?.artwork)
                     self.position = n.position
                     self.duration = n.duration
                     self.positionStamp = Date()

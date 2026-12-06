@@ -284,7 +284,7 @@ struct CompactView: View {
                         .foregroundStyle(a.needsInput ? Theme.orange : a.color)
                         .lineLimit(1)
                 } else if music.playing {
-                    Artwork(url: music.artworkURL, size: 22, radius: 6)
+                    Artwork(url: music.artworkURL, size: 22, radius: 6, site: music.site)
                 } else if awake.isOn {
                     Image(systemName: "cup.and.saucer.fill").foregroundStyle(Theme.orange)
                 }
@@ -669,11 +669,16 @@ struct Artwork: View {
     let url: URL?
     var size: CGFloat
     var radius: CGFloat
+    var site: BrowserMedia.Site? = nil
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.82, green: 0.35, blue: 0.29), Color(red: 0.36, green: 0.2, blue: 0.55)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let url {
+            LinearGradient(colors: brandColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            if url == nil, let site, let mark = brandMark(site) {
+                Text(mark)
+                    .font(.system(size: size * (mark.count == 1 ? 0.55 : 0.17), weight: .black, design: .rounded))
+                    .foregroundStyle(site == .netflix ? Color(red: 0.9, green: 0.04, blue: 0.08) : .white)
+                    .minimumScaleFactor(0.5).padding(6)
+            } else if let url {
                 AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.4, weight: .bold))
@@ -682,6 +687,24 @@ struct Artwork: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    private var brandColors: [Color] {
+        switch url == nil ? site : nil {
+        case .netflix: return [Color(white: 0.08), .black]
+        case .prime: return [Color(red: 0.0, green: 0.55, blue: 0.95), Color(red: 0.0, green: 0.2, blue: 0.45)]
+        case .hotstar: return [Color(red: 0.06, green: 0.1, blue: 0.3), Color(red: 0.02, green: 0.04, blue: 0.14)]
+        default: return [Color(red: 0.82, green: 0.35, blue: 0.29), Color(red: 0.36, green: 0.2, blue: 0.55)]
+        }
+    }
+
+    private func brandMark(_ s: BrowserMedia.Site) -> String? {
+        switch s {
+        case .netflix: return "N"
+        case .prime: return "prime video"
+        case .hotstar: return "hotstar"
+        default: return nil
+        }
     }
 }
 
@@ -719,7 +742,7 @@ struct MusicTab: View {
             .frame(maxHeight: .infinity)
         } else {
             HStack(spacing: 16) {
-                Artwork(url: music.artworkURL, size: 108, radius: 18)
+                Artwork(url: music.artworkURL, size: 108, radius: 18, site: music.site)
                     .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
                     .scaleEffect(music.playing ? 1 : 0.92)
                     .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
