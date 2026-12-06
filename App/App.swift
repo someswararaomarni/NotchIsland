@@ -21,6 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
+        // Debug: NI_EDIT=/path/to.png opens the screenshot editor on launch.
+        if let path = ProcessInfo.processInfo.environment["NI_EDIT"] { EditorWindow.show(URL(fileURLWithPath: path)) }
+        // Upgrade an older NotchIsland hook (installed earlier via Set Up) to the version that reports the app.
+        if let text = try? String(contentsOf: ClaudeHookInstaller.settingsURL),
+           text.contains("/hook/claude"), !text.contains("/hook/claude?app=") {
+            try? ClaudeHookInstaller.install()
+        }
         // When an agent needs you, pop the island open on its card for a few seconds.
         ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
             guard let self else { return }

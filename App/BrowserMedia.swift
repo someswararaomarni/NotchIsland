@@ -1,0 +1,193 @@
+import AppKit
+
+/// Reads and controls YouTube, YouTube Music and Netflix playing in a browser tab,
+/// by running small JavaScript snippets through AppleScript.
+/// Needs "Allow JavaScript from Apple Events" turned on in the browser.
+enum BrowserMedia {
+    enum Site: String {
+        case youtube = "YouTube", youtubeMusic = "YT Music", netflix = "Netflix"
+        static func from(url: String) -> Site? {
+            if url.contains("music.youtube.com") { return .youtubeMusic }
+            if url.contains("youtube.com/watch") || url.contains("youtube.com/shorts") { return .youtube }
+            if url.contains("netflix.com/watch") { return .netflix }
+            return nil
+        }
+    }
+
+    struct Browser {
+        let name: String        // AppleScript application name
+        let bundle: String
+        let isSafari: Bool
+    }
+
+    static let browsers: [Browser] = [
+        Browser(name: "Google Chrome", bundle: "com.google.Chrome", isSafari: false),
+        Browser(name: "Arc", bundle: "company.thebrowser.Browser", isSafari: false),
+        Browser(name: "Brave Browser", bundle: "com.brave.Browser", isSafari: false),
+        Browser(name: "Microsoft Edge", bundle: "com.microsoft.edgemac", isSafari: false),
+        Browser(name: "Safari", bundle: "com.apple.Safari", isSafari: true),
+    ]
+
+    struct State {
+        var browser: Browser
+        var site: Site
+        var title: String
+        var artist: String
+        var playing: Bool
+        var position: Double
+        var duration: Double
+        var artwork: URL?
+        var adShowing: Bool
+    }
+
+    /// Browsers where JavaScript from Apple Events is turned off (so we can show a hint).
+    private(set) static var blocked: Set<String> = []
+
+    private static let sep = "|~|"
+
+    /// JavaScript that returns the tab's media state as one string.
+    private static let stateJS = """
+    (function(){var v=document.querySelector('video');if(!v)return '';\
+    var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
+    var t=(m&&m.title)||document.title.replace(/ - YouTube( Music)?$/,'');\
+    var a=(m&&m.artist)||'';var art='';\
+    if(m&&m.artwork&&m.artwork.length){art=m.artwork[m.artwork.length-1].src;}\
+    var ad=document.querySelector('.ad-showing')?'1':'0';\
+    return [t,a,v.paused?'paused':'playing',v.currentTime,isFinite(v.duration)?v.duration:0,art,ad].join('\(sep)');})()
+    """
+
+    /// Finds the best media tab (a playing one first) across running browsers. Call off the main thread.
+    static func poll() -> State? {
+        var fallback: State?
+        for b in browsers where isRunning(b.bundle) {
+            for (url, raw) in tabs(in: b) {
+                guard let site = Site.from(url: url) else { continue }
+                let p = raw.components(separatedBy: sep)
+                guard p.count >= 7 else { continue }
+                let s = State(browser: b, site: site, title: p[0], artist: p[1], playing: p[2] == "playing",
+                              position: Double(p[3]) ?? 0, duration: Double(p[4]) ?? 0,
+                              artwork: URL(string: p[5]), adShowing: p[6] == "1")
+                if s.playing { return s }
+                if fallback == nil { fallback = s }
+            }
+        }
+        return fallback
+    }
+
+    enum Command { case toggle, next, previous, back10, forward10, skipAd, skipIntro }
+
+    static func send(_ cmd: Command, to s: State) {
+        let js: String
+        let video = "var v=document.querySelector('video');"
+        switch cmd {
+        case .toggle:
+            js = s.site == .youtubeMusic
+                ? "(document.querySelector('#play-pause-button')||{click(){}}).click();"
+                : video + "if(v){v.paused?v.play():v.pause();}"
+        case .next:
+            switch s.site {
+            case .youtube: js = "(document.querySelector('.ytp-next-button')||{click(){}}).click();"
+            case .youtubeMusic: js = "(document.querySelector('.next-button')||{click(){}}).click();"
+            case .netflix: js = "(document.querySelector('[data-uia=next-episode-seamless-button]')||{click(){}}).click();"
+            }
+        case .previous:
+            switch s.site {
+            case .youtube: js = "(document.querySelector('.ytp-prev-button')||{click(){history.back();}}).click();"
+            case .youtubeMusic: js = "(document.querySelector('.previous-button')||{click(){}}).click();"
+            case .netflix: js = video + "if(v){v.currentTime=0;}"
+            }
+        case .back10: js = video + "if(v){v.currentTime=Math.max(0,v.currentTime-10);}"
+        case .forward10: js = video + "if(v){v.currentTime=v.currentTime+10;}"
+        case .skipAd:
+            js = "(document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern')||{click(){}}).click();"
+        case .skipIntro:
+            js = "(document.querySelector('[data-uia=player-skip-intro],[data-uia=player-skip-recap]')||{click(){}}).click();"
+        }
+        run(js, in: s.browser, matching: s.site)
+    }
+
+    /// Brings the browser tab to the front.
+    static func show(_ s: State) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: s.browser.bundle).first?.activate()
+    }
+
+    // MARK: AppleScript plumbing
+
+    private static func isRunning(_ bundle: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
+    }
+
+    private static func escape(_ js: String) -> String {
+        js.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    private static func exec(_ b: Browser, _ js: String) -> String {
+        b.isSafari ? "do JavaScript \"\(escape(js))\" in t" : "execute t javascript \"\(escape(js))\""
+    }
+
+    /// Returns (url, js result) for every media tab in the browser.
+    private static func tabs(in b: Browser) -> [(String, String)] {
+        let script = """
+        set out to ""
+        tell application "\(b.name)"
+          repeat with w in windows
+            repeat with t in tabs of w
+              set u to URL of t
+              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" then
+                set r to \(exec(b, stateJS))
+                if r is not missing value and r is not "" then set out to out & u & "\(sep)" & r & linefeed
+              end if
+            end repeat
+          end repeat
+        end tell
+        return out
+        """
+        let (result, error) = runScript(script)
+        if let error, error.contains("JavaScript") {
+            blocked.insert(b.name)
+        } else if error == nil {
+            blocked.remove(b.name)
+        }
+        return (result ?? "").split(separator: "\n").compactMap { line in
+            let parts = line.components(separatedBy: sep)
+            guard parts.count > 1 else { return nil }
+            return (parts[0], parts.dropFirst().joined(separator: sep))
+        }
+    }
+
+    private static func run(_ js: String, in b: Browser, matching site: Site) {
+        let match: String
+        switch site {
+        case .youtube: match = "u contains \"youtube.com/watch\" or u contains \"youtube.com/shorts\""
+        case .youtubeMusic: match = "u contains \"music.youtube.com\""
+        case .netflix: match = "u contains \"netflix.com/watch\""
+        }
+        let script = """
+        tell application "\(b.name)"
+          repeat with w in windows
+            repeat with t in tabs of w
+              set u to URL of t
+              if \(match) then
+                \(exec(b, js))
+                return "ok"
+              end if
+            end repeat
+          end repeat
+        end tell
+        """
+        _ = runScript(script)
+    }
+
+    private static func runScript(_ source: String) -> (String?, String?) {
+        var err: NSDictionary?
+        let out = NSAppleScript(source: source)?.executeAndReturnError(&err).stringValue
+        return (out, err?[NSAppleScript.errorMessage] as? String)
+    }
+
+    /// Where the setting lives, for the hint in the Music card.
+    static func enableHint(for browser: String) -> String {
+        browser == "Safari"
+            ? "Safari › Settings › Advanced › Show features for web developers, then Develop › Allow JavaScript from Apple Events"
+            : "\(browser) › View › Developer › Allow JavaScript from Apple Events"
+    }
+}

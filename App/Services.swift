@@ -243,12 +243,19 @@ final class MusicController: ObservableObject {
     @Published var title = ""
     @Published var artist = ""
     @Published var playing = false
-    @Published var app = ""
+    @Published var app = ""                  // "Music", "Spotify", "YouTube", "YT Music", "Netflix"
     @Published var artworkURL: URL?
     @Published var position: Double = 0      // seconds
     @Published var duration: Double = 0      // seconds
     @Published var positionStamp = Date()    // when `position` was read, to animate between polls
+    @Published var adShowing = false
+    @Published var browserHint: String?      // set when a browser blocks JavaScript from Apple Events
+    @Published private(set) var browser: BrowserMedia.State?
     private var timer: Timer?
+    private var busy = false
+
+    var isBrowser: Bool { browser != nil }
+    var site: BrowserMedia.Site? { browser?.site }
 
     private init() {
         refresh()
@@ -259,15 +266,54 @@ final class MusicController: ObservableObject {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty
     }
 
-    /// Which player to talk to: Spotify if running and playing, else Music.
-    private var target: String? {
-        if running("com.spotify.client") { return "Spotify" }
-        if running("com.apple.Music") { return "Music" }
-        return nil
+    private var nativeTargets: [String] {
+        var t: [String] = []
+        if running("com.spotify.client") { t.append("Spotify") }
+        if running("com.apple.Music") { t.append("Music") }
+        return t
+    }
+
+    private struct Snapshot {
+        var app = "", title = "", artist = "", playing = false, artwork: URL?, position = 0.0, duration = 0.0
+        var browser: BrowserMedia.State?
     }
 
     func refresh() {
-        guard let t = target else { title = ""; artist = ""; playing = false; app = ""; return }
+        guard !busy else { return }
+        busy = true
+        let targets = nativeTargets
+        DispatchQueue.global(qos: .utility).async {
+            var snap = Snapshot()
+            // 1. Native apps: a playing one wins.
+            for t in targets {
+                let s = Self.native(t)
+                if s.playing { snap = s; break }
+                if snap.app.isEmpty { snap = s }
+            }
+            // 2. Browser tabs, when no native app is playing.
+            if !snap.playing, let b = BrowserMedia.poll(), b.playing || snap.title.isEmpty {
+                snap = Snapshot(app: b.site.rawValue, title: b.title, artist: b.artist, playing: b.playing,
+                                artwork: b.artwork, position: b.position, duration: b.duration, browser: b)
+            }
+            let hint = BrowserMedia.blocked.first.map { BrowserMedia.enableHint(for: $0) }
+            DispatchQueue.main.async {
+                self.busy = false
+                self.app = snap.app
+                self.title = snap.title
+                self.artist = snap.artist
+                self.playing = snap.playing
+                self.artworkURL = snap.artwork
+                self.position = snap.position
+                self.duration = snap.duration
+                self.positionStamp = Date()
+                self.browser = snap.browser
+                self.adShowing = snap.browser?.adShowing ?? false
+                self.browserHint = hint
+            }
+        }
+    }
+
+    private static func native(_ t: String) -> Snapshot {
         let script = """
         tell application "\(t)"
           if player state is stopped then return "||stopped"
@@ -278,28 +324,41 @@ final class MusicController: ObservableObject {
           return (name of current track) & "|" & (artist of current track) & "|" & (player state as string) & "|" & extra & "|" & (player position as string) & "|" & (dur as string)
         end tell
         """
-        DispatchQueue.global(qos: .utility).async {
-            let out = Self.run(script) ?? ""
-            let parts = out.components(separatedBy: "|")
-            DispatchQueue.main.async {
-                self.app = t
-                self.title = parts.first ?? ""
-                self.artist = parts.count > 1 ? parts[1] : ""
-                self.playing = parts.count > 2 && parts[2] == "playing"
-                self.artworkURL = parts.count > 3 ? URL(string: parts[3]) : nil
-                self.position = parts.count > 4 ? Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0
-                self.duration = parts.count > 5 ? Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0
-                self.positionStamp = Date()
-            }
-        }
+        let p = (run(script) ?? "").components(separatedBy: "|")
+        func num(_ i: Int) -> Double { p.count > i ? Double(p[i].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0 }
+        return Snapshot(app: t, title: p.first ?? "", artist: p.count > 1 ? p[1] : "",
+                        playing: p.count > 2 && p[2] == "playing",
+                        artwork: p.count > 3 ? URL(string: p[3]) : nil, position: num(4), duration: num(5))
     }
 
+    /// "playpause", "next track", "previous track" for native apps; mapped for browser tabs.
     func command(_ cmd: String) {
-        guard let t = target else { return }
+        if let b = browser {
+            let map: [String: BrowserMedia.Command] = ["playpause": .toggle, "next track": .next, "previous track": .previous]
+            if let c = map[cmd] { browserCommand(c, b) }
+            return
+        }
+        guard !app.isEmpty else { return }
+        let t = app
         DispatchQueue.global(qos: .userInitiated).async {
             _ = Self.run("tell application \"\(t)\" to \(cmd)")
             DispatchQueue.main.async { self.refresh() }
         }
+    }
+
+    func browserCommand(_ c: BrowserMedia.Command, _ b: BrowserMedia.State? = nil) {
+        guard let b = b ?? browser else { return }
+        if c == .toggle { playing.toggle() }   // feel instant
+        DispatchQueue.global(qos: .userInitiated).async {
+            BrowserMedia.send(c, to: b)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refresh() }
+        }
+    }
+
+    func showSource() {
+        if let b = browser { BrowserMedia.show(b); return }
+        let bundle = app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.activate()
     }
 
     @discardableResult

@@ -29,6 +29,7 @@ targets:
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: MIT License
+        NSMicrophoneUsageDescription: NotchIsland records your microphone only when you turn on Mic for a screen recording.
         NSAppleEventsUsageDescription: NotchIsland controls Music and Spotify to show what's playing and let you skip or pause.
     entitlements:
       path: Resources/NotchIsland.entitlements

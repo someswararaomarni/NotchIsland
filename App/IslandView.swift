@@ -256,23 +256,42 @@ struct CompactView: View {
 
     private func shortStatus(_ a: LiveActivity) -> String {
         if a.finished { return "Done" }
+        if a.id == ScreenRecorder.activityID { return String(a.subtitle.prefix(while: { $0 != " " })) }
         if let p = a.progress { return "\(Int(p * 100))%" }
         let done = a.steps.filter { $0.state == .done }.count
         return a.steps.isEmpty ? "Working" : "\(done)/\(a.steps.count)"
     }
 }
 
-/// Small ring with the activity's icon inside.
+/// Small ring with the icon of the app the activity runs in (or its symbol when there's no app).
 struct ActivityGlyph: View {
     let activity: LiveActivity
     var size: CGFloat
     var body: some View {
         ProgressRing(progress: activity.finished ? 1 : activity.progress, color: activity.color,
                      size: size, line: max(2, size / 9)) {
-            Image(systemName: activity.finished ? "checkmark" : activity.icon)
-                .font(.system(size: size * 0.42, weight: .bold))
-                .foregroundStyle(activity.color)
+            if !activity.finished, let icon = AppIcons.icon(for: activity.appBundleID) {
+                Image(nsImage: icon).resizable().interpolation(.high)
+                    .frame(width: size * 0.72, height: size * 0.72)
+            } else {
+                Image(systemName: activity.finished ? "checkmark" : activity.icon)
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(activity.color)
+            }
         }
+    }
+}
+
+/// Cached app icons by bundle id.
+enum AppIcons {
+    private static var cache: [String: NSImage] = [:]
+    static func icon(for bundle: String?) -> NSImage? {
+        guard let bundle else { return nil }
+        if let hit = cache[bundle] { return hit }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+        let img = NSWorkspace.shared.icon(forFile: url.path)
+        cache[bundle] = img
+        return img
     }
 }
 
@@ -542,6 +561,16 @@ struct ActivityCard: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
+                    if activity.id == ScreenRecorder.activityID && !activity.finished {
+                        Button { ScreenRecorder.shared.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.red, fg: .white, height: 26))
+                    }
+                    if let file = activity.fileURL {
+                        Button("Open") { NSWorkspace.shared.open(file) }
+                            .buttonStyle(PillButtonStyle(fill: .white, fg: .black, height: 26))
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                            .buttonStyle(PillButtonStyle(height: 26))
+                    }
                     if let bundle = activity.appBundleID {
                         Button(activity.needsInput ? "Answer in terminal" : "Open") { focus(bundle) }
                             .buttonStyle(PillButtonStyle(fill: activity.needsInput ? .white : Theme.cardHi,
@@ -615,8 +644,13 @@ struct MusicTab: View {
                 Artwork(url: nil, size: 96, radius: 18)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Nothing playing").font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text(source == nil ? "Choose where you listen:" : "Open \(source!.name), or pick another:")
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    if let hint = music.browserHint, source == .youtube || source == .youtubeMusic {
+                        Label("To control the browser, turn on: \(hint)", systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
+                    } else {
+                        Text(source == nil ? "Choose where you listen:" : "Open \(source!.name), or pick another:")
+                            .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    }
                     HStack(spacing: 6) {
                         ForEach(MusicSource.allCases) { src in
                             SelectPill(title: src.name, icon: src.icon, selected: source == src, tint: src.tint) {
@@ -648,6 +682,7 @@ struct MusicTab: View {
                     Text(music.title.isEmpty ? "Not playing" : music.title)
                         .font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
                     Text(music.artist).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    if music.isBrowser { BrowserExtras() }
                     Spacer(minLength: 4)
                     SongProgress()
                     HStack(spacing: 22) {
@@ -687,6 +722,93 @@ struct MusicTab: View {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
+    }
+}
+
+/// Recording options: area, quality, audio sources, start/stop.
+struct RecordPanel: View {
+    @EnvironmentObject var state: IslandState
+    @ObservedObject var rec = ScreenRecorder.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                ForEach(RecordArea.allCases) { a in
+                    SelectPill(title: a.rawValue, icon: a.icon, selected: rec.area == a, tint: .white) { rec.area = a }
+                }
+                Spacer()
+                ForEach(RecordQuality.allCases) { q in
+                    SelectPill(title: q.label, selected: rec.quality == q, tint: .white) { rec.quality = q }
+                }
+            }
+            HStack(spacing: 5) {
+                Text("AUDIO").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
+                SelectPill(title: "System sound", icon: "speaker.wave.2.fill", selected: rec.systemAudio, tint: Theme.accent) {
+                    rec.systemAudio.toggle()
+                }
+                SelectPill(title: "Microphone", icon: "mic.fill", selected: rec.microphone, tint: Theme.accent) {
+                    rec.microphone.toggle()
+                }
+                Text(audioSummary).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                Spacer()
+                Button {
+                    Haptics.tick()
+                    if rec.isRecording { rec.stop() } else {
+                        state.setExpanded(false)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { rec.start() }
+                    }
+                } label: {
+                    Label(rec.isRecording ? "Stop" : "Record", systemImage: rec.isRecording ? "stop.fill" : "record.circle")
+                }
+                .buttonStyle(PillButtonStyle(fill: Theme.red, fg: .white))
+            }
+            if let err = rec.lastError {
+                Text(err).font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
+            } else {
+                Text("Saved to Movies › NotchIsland as MP4. Area: drag a box after pressing Record.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            }
+        }
+    }
+
+    private var audioSummary: String {
+        switch (rec.systemAudio, rec.microphone) {
+        case (true, true): return "both"
+        case (true, false): return "system only"
+        case (false, true): return "mic only"
+        default: return "no audio"
+        }
+    }
+}
+
+/// Site-specific buttons for YouTube / YT Music / Netflix tabs.
+struct BrowserExtras: View {
+    @ObservedObject var music = MusicController.shared
+    var body: some View {
+        HStack(spacing: 5) {
+            if music.site != .netflix {
+                small("gobackward.10") { music.browserCommand(.back10) }
+                small("goforward.10") { music.browserCommand(.forward10) }
+            }
+            if music.adShowing {
+                Button("Skip ad") { Haptics.tick(); music.browserCommand(.skipAd) }
+                    .buttonStyle(PillButtonStyle(fill: Theme.orange, fg: .black, height: 22))
+            }
+            if music.site == .netflix {
+                Button("Skip intro") { Haptics.tick(); music.browserCommand(.skipIntro) }
+                    .buttonStyle(PillButtonStyle(height: 22))
+                Button("Next episode") { Haptics.tick(); music.browserCommand(.next) }
+                    .buttonStyle(PillButtonStyle(height: 22))
+            }
+            Button { music.showSource() } label: { Label("Tab", systemImage: "arrow.up.forward.app") }
+                .buttonStyle(PillButtonStyle(height: 22))
+        }
+        .padding(.top, 3)
+    }
+
+    private func small(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); action() } label: { Image(systemName: icon) }
+            .buttonStyle(PillButtonStyle(height: 22))
     }
 }
 
@@ -730,8 +852,10 @@ struct SongProgress: View {
 struct ScreenshotsTab: View {
     @EnvironmentObject var state: IslandState
     @ObservedObject var store = ScreenshotStore.shared
+    @ObservedObject var rec = ScreenRecorder.shared
     @State private var mode: CaptureMode = .area
     @State private var toast = ""
+    @AppStorage("captureKind") private var recordMode = false
 
     private func icon(_ m: CaptureMode) -> String {
         switch m {
@@ -742,7 +866,17 @@ struct ScreenshotsTab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                SelectPill(title: "Screenshot", icon: "camera", selected: !recordMode, tint: Theme.accent) { recordMode = false }
+                SelectPill(title: "Record", icon: "record.circle", selected: recordMode, tint: Theme.red) { recordMode = true }
+            }
+            if recordMode { RecordPanel() } else { shots }
+        }
+    }
+
+    private var shots: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 ForEach(CaptureMode.allCases) { m in
                     Button { mode = m } label: {
@@ -802,7 +936,7 @@ struct ShotThumb: View {
                 if hover {
                     HStack(spacing: 4) {
                         Button("Copy") { ScreenshotStore.copy(url); onCopy() }
-                        Button("Open") { NSWorkspace.shared.open(url) }
+                        Button("Edit") { EditorWindow.show(url) }
                         Button { ScreenshotStore.shared.delete(url) } label: { Image(systemName: "trash") }
                     }
                     .buttonStyle(PillButtonStyle(fill: .black.opacity(0.7)))

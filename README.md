@@ -38,6 +38,8 @@ Fields: `id` (required), `title`, `subtitle`, `progress` 0–1, `icon` (SF Symbo
 |---|---|
 | Screenshots (other apps' windows) | Screen Recording |
 | Music / Spotify controls | Automation (Apple Events) |
+| Screen recording | Screen Recording; Microphone if Mic is on (macOS 15+) |
+| YouTube / YT Music / Netflix | Automation, plus "Allow JavaScript from Apple Events" in the browser (Chrome: View › Developer; Safari: Develop menu) |
 
 ## Release
 
@@ -64,7 +66,8 @@ brew install --cask notchisland
 ## Roadmap
 
 - [x] Phase 1: notch window, hover expand, music, screenshots + recent 20, temp vault, keep awake
-- [ ] Phase 2: screen recording (area, quality, system/mic audio), screenshot mini editor, scrolling capture
+- [x] Phase 2: screen recording (full/area/window, 720p–4K, system + mic audio), screenshot mini editor, YouTube / YT Music / Netflix browser controls
+- [ ] Scrolling capture
 - [ ] Phase 3: YouTube / YT Music / Netflix, display brightness + mirror/extend, sounds & haptics
 - [x] Live activities: Claude Code hooks, local activity API, glass UI
 - [ ] Phase 4: more live activities (calls, Pomodoro, downloads, AirPods, charging), calendar & reminders, clipboard, notes

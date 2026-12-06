@@ -26,6 +26,7 @@ struct LiveActivity: Identifiable, Equatable {
     var detail: String? = nil              // e.g. the command an agent wants to run
     var finished = false
     var appBundleID: String? = nil         // app to bring forward from the card
+    var fileURL: URL? = nil                // a result file (e.g. a saved recording)
     var updated = Date()
 
     /// Lower = more important (wins the closed pill).
@@ -101,7 +102,8 @@ enum ClaudeHookMapper {
         func base() -> LiveActivity {
             center.activities.first { $0.id == id } ??
             LiveActivity(id: id, kind: .agent, title: "Claude Code", subtitle: project,
-                         icon: "sparkle", color: Theme.orange, appBundleID: terminalBundle())
+                         icon: "sparkle", color: Theme.orange,
+                         appBundleID: (json["_app"] as? String) ?? terminalBundle())
         }
 
         switch event {
@@ -158,8 +160,9 @@ enum ClaudeHookMapper {
     }
 
     private static func terminalBundle() -> String? {
-        let candidates = ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable",
-                          "com.apple.Terminal", "com.microsoft.VSCode", "com.anthropic.claudefordesktop"]
+        let candidates = ["com.anthropic.claudefordesktop", "com.mitchellh.ghostty", "com.googlecode.iterm2",
+                          "dev.warp.Warp-Stable", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed",
+                          "com.microsoft.VSCode", "com.apple.Terminal"]
         return candidates.first { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }
     }
 }
@@ -181,6 +184,7 @@ enum GenericActivityMapper {
         if let k = j["kind"] as? String, let kind = LiveActivity.Kind(rawValue: k) { a.kind = kind }
         if let n = j["needsInput"] as? Bool { a.needsInput = n }
         if let d = j["detail"] as? String { a.detail = d }
+        if let app = j["app"] as? String { a.appBundleID = app }   // e.g. "com.google.Chrome"
         if j["done"] as? Bool == true { a.finished = true; a.progress = 1; a.color = Theme.green }
         ActivityCenter.shared.upsert(a)
     }
@@ -255,9 +259,14 @@ final class LocalServer {
         return (String(first[0]), String(first[1]), Data(body.prefix(length)))
     }
 
-    private func route(_ method: String, _ path: String, _ body: Data) {
+    private func route(_ method: String, _ fullPath: String, _ body: Data) {
         guard method == "POST",
-              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return }
+              var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return }
+        let comps = URLComponents(string: fullPath)
+        let path = comps?.path ?? fullPath
+        if let app = comps?.queryItems?.first(where: { $0.name == "app" })?.value, !app.isEmpty {
+            json["_app"] = app
+        }
         DispatchQueue.main.async {
             switch path {
             case "/hook/claude": ClaudeHookMapper.handle(json)
@@ -273,17 +282,19 @@ final class LocalServer {
 enum ClaudeHookInstaller {
     static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
                          "Notification", "Stop", "SubagentStop", "SessionEnd"]
-    static let command = "curl -s -m 1 -X POST --data-binary @- http://127.0.0.1:\(LocalServer.port)/hook/claude >/dev/null 2>&1 || true"
+    /// `__CFBundleIdentifier` is set by macOS to the app that launched the shell (Terminal, Ghostty, VS Code, Claude…).
+    static let command = "curl -s -m 1 -X POST --data-binary @- \"http://127.0.0.1:\(LocalServer.port)/hook/claude?app=${__CFBundleIdentifier}\" >/dev/null 2>&1 || true"
     static var settingsURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
     }
 
     static var isInstalled: Bool {
-        (try? String(contentsOf: settingsURL))?.contains("/hook/claude") ?? false
+        (try? String(contentsOf: settingsURL))?.contains("/hook/claude?app=") ?? false
     }
 
     /// Adds our hook to ~/.claude/settings.json, keeping everything already there. Backs up first.
     static func install() throws {
+        try? uninstall()   // replace any older version of our hook
         let fm = FileManager.default
         try fm.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         var root: [String: Any] = [:]
