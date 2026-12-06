@@ -168,8 +168,8 @@ struct IslandView: View {
             if state.expanded {
                 ExpandedView(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight)
                     .padding(.top, 0)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
                         removal: .opacity.animation(.easeOut(duration: 0.12))))
@@ -256,13 +256,12 @@ struct CompactView: View {
                         .foregroundStyle(a.needsInput ? Theme.orange : a.color)
                         .lineLimit(1)
                 } else if music.playing {
-                    Artwork(url: music.artworkURL, size: 20, radius: 5)
+                    Artwork(url: music.artworkURL, size: 22, radius: 6)
                 } else if awake.isOn {
                     Image(systemName: "cup.and.saucer.fill").foregroundStyle(Theme.orange)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             Spacer().frame(width: notchWidth)
             HStack(spacing: 6) {
                 if acts.first?.needsInput == true {
@@ -276,9 +275,9 @@ struct CompactView: View {
                     Image(systemName: "tray.full.fill").foregroundStyle(Theme.accent)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
+        .padding(.horizontal, 6)
         .font(.system(size: 11, weight: .semibold))
     }
 
@@ -441,9 +440,9 @@ struct ExpandedView: View {
                 if let a = live.activities.first(where: { $0.id == id }) {
                     ActivityCard(activity: a) {}
                 } else { Color.clear }
-            case .music: MusicTab().padding(12).glass(18)
-            case .screenshots: ScreenshotsTab().padding(12).glass(18)
-            case .vault: VaultTab().padding(12).glass(18)
+            case .music: MusicTab().padding(.horizontal, 8).padding(.vertical, 4)
+            case .screenshots: ScreenshotsTab().padding(.horizontal, 8).padding(.vertical, 4)
+            case .vault: VaultTab().padding(.horizontal, 8).padding(.vertical, 4)
             case .controls: ControlsTab()
             }
         }
@@ -612,13 +611,8 @@ struct ActivityCard: View {
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 8).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RadialGradient(colors: [activity.color.opacity(0.25), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        )
-        .glass(18)
     }
 
     private var stepProgress: Double? {
@@ -745,13 +739,6 @@ struct MusicTab: View {
                 }
             }
             .frame(maxHeight: .infinity)
-            .background(alignment: .leading) {
-                // Blurred album art wash behind the card.
-                Artwork(url: music.artworkURL, size: 260, radius: 0)
-                    .blur(radius: 50).opacity(0.55)
-                    .offset(x: -60)
-                    .allowsHitTesting(false)
-            }
         }
     }
 
@@ -1116,8 +1103,7 @@ struct ControlsTab: View {
             ClaudeSetupRow()
         }
         }
-        .padding(14)
-        .glass(16)
+        .padding(.horizontal, 8).padding(.vertical, 4)
     }
 
     private var status: String {
