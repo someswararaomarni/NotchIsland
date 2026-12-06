@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug: NI_EXPANDED=music|screenshots|vault|controls opens the island on launch.
         if let t = ProcessInfo.processInfo.environment["NI_EXPANDED"] {
             state.tab = IslandTab.allCases.first { $0.rawValue.lowercased() == t } ?? .music
-            state.lastPage = [IslandTab.music: Page.music, .screenshots: .screenshots, .vault: .vault, .controls: .controls][state.tab]
+            state.lastPage = [IslandTab.music: Page.music, .screenshots: .screenshots, .vault: .vault, .controls: .controls, .notifications: .notifications][state.tab]
             state.setExpanded(true)
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,

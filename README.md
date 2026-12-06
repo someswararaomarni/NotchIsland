@@ -32,12 +32,21 @@ curl -X POST localhost:7777/activity -d '{"id":"deploy","remove":true}'    # rem
 
 Fields: `id` (required), `title`, `subtitle`, `progress` 0–1, `icon` (SF Symbol), `color` (blue, green, orange, red, purple, pink), `needsInput`, `detail`, `done`, `remove`.
 
+## Notifications from your own apps
+
+```bash
+curl -X POST localhost:7777/notify -d '{"app":"com.example.MyApp","title":"Deploy finished","body":"v2.4 is live"}'
+```
+
+`app` can be a bundle id (shows that app's icon) or any name.
+
 ## Permissions
 
 | Feature | Permission |
 |---|---|
 | Screenshots (other apps' windows) | Screen Recording |
 | Music / Spotify controls | Automation (Apple Events) |
+| Notifications tab (all apps) | Full Disk Access (reads Notification Center locally) |
 | Screen recording | Screen Recording; Microphone if Mic is on (macOS 15+) |
 | YouTube / YT Music / Netflix | Automation, plus "Allow JavaScript from Apple Events" in the browser (Chrome: View › Developer; Safari: Develop menu) |
 

@@ -271,6 +271,14 @@ final class LocalServer {
             switch path {
             case "/hook/claude": ClaudeHookMapper.handle(json)
             case "/activity": GenericActivityMapper.handle(json)
+            case "/notify":
+                // {"app":"MyApp" or bundle id, "title":"…", "subtitle":"…", "body":"…"}
+                let app = json["app"] as? String ?? "Local"
+                NotificationStore.shared.add(local: NotificationItem(
+                    id: "local-\(UUID().uuidString)", bundle: app,
+                    title: json["title"] as? String ?? "", subtitle: json["subtitle"] as? String ?? "",
+                    body: json["body"] as? String ?? "", date: Date()))
+                Haptics.tick()
             default: break
             }
         }

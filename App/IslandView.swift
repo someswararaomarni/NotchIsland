@@ -370,14 +370,15 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, screenshots, vault, controls
-    static let tools: [Page] = [.music, .screenshots, .vault, .controls]
+    case activity(String), music, notifications, screenshots, vault, controls
+    static let tools: [Page] = [.music, .notifications, .screenshots, .vault, .controls]
     var icon: String {
         switch self {
         case .music: return "music.note"
         case .screenshots: return "camera.viewfinder"
         case .vault: return "tray.full"
         case .controls: return "slider.horizontal.3"
+        case .notifications: return "bell"
         case .activity: return "sparkle"
         }
     }
@@ -387,6 +388,7 @@ enum Page: Hashable {
         case .screenshots: return "Screenshots"
         case .vault: return "Vault"
         case .controls: return "Controls"
+        case .notifications: return "Notifications"
         case .activity(let id): return id
         }
     }
@@ -472,6 +474,7 @@ struct ExpandedView: View {
             case .screenshots: ScreenshotsTab().pageCard()
             case .vault: VaultTab().pageCard()
             case .controls: ControlsTab().pageCard()
+            case .notifications: NotificationsTab().pageCard()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -500,6 +503,7 @@ struct ChipRow: View {
     @Binding var selection: Page?
     var notchWidth: CGFloat
     @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject private var notes = NotificationStore.shared
     @ObservedObject private var tint = Tint.shared
     @Namespace private var ns
 
@@ -542,6 +546,14 @@ struct ChipRow: View {
             HStack(spacing: 5) {
                 ForEach(Page.tools, id: \.self) { p in
                     chip(p) { Image(systemName: p.icon).font(.system(size: 12, weight: .semibold)).frame(width: 30) }
+                        .overlay(alignment: .topTrailing) {
+                            if p == .notifications, notes.total > 0 {
+                                Text(notes.total > 99 ? "99+" : "\(notes.total)")
+                                    .font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).frame(height: 13)
+                                    .background(Theme.red, in: Capsule()).foregroundStyle(.white)
+                                    .offset(x: 4, y: -4)
+                            }
+                        }
                         .help(p.name)
                 }
             }
@@ -1262,5 +1274,154 @@ struct SelectPill: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selected)
         }
         .buttonStyle(PressableStyle())
+    }
+}
+
+// MARK: - Notifications
+
+struct NotificationsTab: View {
+    @ObservedObject var store = NotificationStore.shared
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        Group {
+            if store.needsAccess && store.groups.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "bell.badge").font(.system(size: 24)).foregroundStyle(Theme.accent)
+                    Text("Show all your notifications here").font(.system(size: 14, weight: .bold))
+                    Text("NotchIsland needs Full Disk Access to read Notification Center. Nothing leaves your Mac.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                    Button("Open Privacy Settings") { NotificationStore.openAccessSettings() }
+                        .buttonStyle(PillButtonStyle(fill: Theme.accent))
+                    Text("Turn on NotchIsland under Full Disk Access, then come back.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if store.groups.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "bell.slash").font(.system(size: 22)).foregroundStyle(Theme.secondary)
+                    Text("No notifications").font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 6) {
+                    if store.needsAccess {
+                        HStack(spacing: 6) {
+                            Image(systemName: "lock.fill").font(.system(size: 10))
+                            Text("Only notifications from your own apps. Allow Full Disk Access to see all of them.")
+                                .font(.system(size: 10)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Button("Allow") { NotificationStore.openAccessSettings() }
+                                .buttonStyle(SecondaryButtonStyle())
+                        }
+                        .foregroundStyle(Theme.orange)
+                    }
+                    HStack {
+                        Text("\(store.total) notifications · \(store.groups.count) apps")
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.secondary)
+                        Spacer()
+                        Button("Clear all") { Haptics.tick(); withAnimation(Motion.content) { store.clearAll() } }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 6) {
+                            ForEach(store.groups) { g in
+                                NotificationGroupView(group: g, isOpen: expanded.contains(g.id)) {
+                                    withAnimation(Motion.content) {
+                                        if expanded.contains(g.id) { expanded.remove(g.id) } else { expanded.insert(g.id) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct NotificationGroupView: View {
+    let group: NotificationGroup
+    let isOpen: Bool
+    let toggle: () -> Void
+    @ObservedObject var store = NotificationStore.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Header: app icon, name, count, time, clear
+            HStack(spacing: 8) {
+                appIcon.frame(width: 22, height: 22)
+                Text(group.appName).font(.system(size: 12, weight: .bold))
+                Text("\(group.items.count)").font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6).frame(height: 16)
+                    .background(Color.white.opacity(0.12), in: Capsule())
+                Spacer()
+                Text(group.latest, style: .relative).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(group) } } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                }
+                .buttonStyle(IconCircleStyle(size: 20))
+                .help("Clear \(group.appName)")
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: toggle)
+
+            // Latest one always visible; the rest when expanded (stacked look when collapsed).
+            ForEach(isOpen ? group.items : Array(group.items.prefix(1))) { n in
+                row(n)
+            }
+            if !isOpen && group.items.count > 1 {
+                Button(action: toggle) {
+                    Text("+ \(group.items.count - 1) more").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 30)
+            }
+        }
+        .padding(10)
+        .background(
+            ZStack {
+                if !isOpen && group.items.count > 1 {   // stacked cards hint
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.03))
+                        .offset(y: 4).padding(.horizontal, 8)
+                }
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+            }
+        )
+    }
+
+    private var appIcon: some View {
+        Group {
+            if let icon = AppIcons.icon(for: group.bundle) {
+                Image(nsImage: icon).resizable()
+            } else {
+                Image(systemName: "app.badge").resizable().scaledToFit().foregroundStyle(Theme.accent)
+            }
+        }
+    }
+
+    private func row(_ n: NotificationItem) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                if !n.title.isEmpty { Text(n.title).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+                if !n.subtitle.isEmpty { Text(n.subtitle).font(.system(size: 11, weight: .medium)).lineLimit(1) }
+                if !n.body.isEmpty {
+                    Text(n.body).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(isOpen ? 3 : 2)
+                }
+            }
+            Spacer(minLength: 4)
+            if isOpen {
+                Text(n.date, style: .time).font(.system(size: 9)).foregroundStyle(Theme.secondary)
+            }
+        }
+        .padding(.leading, 30)
+        .contentShape(Rectangle())
+        .onTapGesture { store.open(n) }
+        .contextMenu {
+            Button("Open \(group.appName)") { store.open(n) }
+            Button("Dismiss") { store.dismiss(n) }
+        }
     }
 }

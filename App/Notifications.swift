@@ -1,0 +1,153 @@
+import AppKit
+import SQLite3
+
+/// One notification, from macOS Notification Center or from the local /notify endpoint.
+struct NotificationItem: Identifiable, Hashable {
+    let id: String
+    let bundle: String
+    let title: String
+    let subtitle: String
+    let body: String
+    let date: Date
+}
+
+/// Notifications grouped by app, newest group first.
+struct NotificationGroup: Identifiable {
+    let bundle: String
+    var items: [NotificationItem]
+    var id: String { bundle }
+    var latest: Date { items.first?.date ?? .distantPast }
+    var appName: String {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return bundle.components(separatedBy: ".").last?.capitalized ?? bundle
+    }
+}
+
+/// Reads the macOS Notification Center database (needs Full Disk Access) and merges in
+/// notifications posted by your own apps to localhost:7777/notify.
+final class NotificationStore: ObservableObject {
+    static let shared = NotificationStore()
+
+    @Published private(set) var groups: [NotificationGroup] = []
+    @Published private(set) var needsAccess = false
+    private var local: [NotificationItem] = []
+    private var hidden: Set<String>
+    private var lastModified: Date?
+    private var timer: Timer?
+    private static let limit = 300
+
+    static var dbURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db")
+    }
+
+    private init() {
+        hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenNotifications") ?? [])
+        reload(force: true)
+        timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.reload(force: false) }
+    }
+
+    var total: Int { groups.reduce(0) { $0 + $1.items.count } }
+
+    // MARK: Actions
+
+    func add(local item: NotificationItem) {
+        local.insert(item, at: 0)
+        local = Array(local.prefix(100))
+        reload(force: true)
+    }
+
+    func dismiss(_ item: NotificationItem) { hide([item.id]) }
+    func clear(_ group: NotificationGroup) { hide(group.items.map(\.id)) }
+    func clearAll() { hide(groups.flatMap { $0.items.map(\.id) }) }
+
+    private func hide(_ ids: [String]) {
+        hidden.formUnion(ids)
+        UserDefaults.standard.set(Array(hidden.suffix(3000)), forKey: "hiddenNotifications")
+        reload(force: true)
+    }
+
+    func open(_ item: NotificationItem) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bundle) {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+
+    static func openAccessSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+    }
+
+    // MARK: Loading
+
+    func reload(force: Bool) {
+        let mod = (try? FileManager.default.attributesOfItem(atPath: Self.dbURL.path + "-wal")[.modificationDate] as? Date)
+            ?? (try? FileManager.default.attributesOfItem(atPath: Self.dbURL.path)[.modificationDate] as? Date)
+        if !force, mod != nil, mod == lastModified { return }
+        lastModified = mod
+        let localItems = local
+        let hiddenIDs = hidden
+        DispatchQueue.global(qos: .utility).async {
+            let (system, denied) = Self.readSystem()
+            let all = (system + localItems).filter { !hiddenIDs.contains($0.id) }
+            var byApp: [String: [NotificationItem]] = [:]
+            for n in all { byApp[n.bundle, default: []].append(n) }
+            let groups = byApp.map { NotificationGroup(bundle: $0.key, items: $0.value.sorted { $0.date > $1.date }) }
+                .sorted { $0.latest > $1.latest }
+            DispatchQueue.main.async {
+                self.needsAccess = denied
+                self.groups = groups
+            }
+        }
+    }
+
+    /// Returns (items, accessDenied).
+    private static func readSystem() -> ([NotificationItem], Bool) {
+        guard FileManager.default.isReadableFile(atPath: dbURL.path) else { return ([], true) }
+        var db: OpaquePointer?
+        let uri = "file:\(dbURL.path)?mode=ro"
+        guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
+            sqlite3_close(db); return ([], true)
+        }
+        defer { sqlite3_close(db) }
+        let sql = """
+        SELECT r.rec_id, a.identifier, r.data, COALESCE(r.delivered_date, r.request_date, 0)
+        FROM record r JOIN app a ON a.app_id = r.app_id
+        ORDER BY 4 DESC LIMIT \(limit)
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return ([], false) }
+        defer { sqlite3_finalize(stmt) }
+        var out: [NotificationItem] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let rec = sqlite3_column_int64(stmt, 0)
+            let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "unknown"
+            var title = "", subtitle = "", body = ""
+            if let blob = sqlite3_column_blob(stmt, 2) {
+                let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 2)))
+                if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
+                    title = find("titl", in: plist) ?? ""
+                    subtitle = find("subt", in: plist) ?? ""
+                    body = find("body", in: plist) ?? ""
+                }
+            }
+            let date = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 3))
+            guard !(title.isEmpty && body.isEmpty) else { continue }
+            out.append(NotificationItem(id: "sys-\(rec)", bundle: bundle, title: title,
+                                        subtitle: subtitle, body: body, date: date))
+        }
+        return (out, false)
+    }
+
+    /// Finds a string value for `key` anywhere in a decoded property list.
+    private static func find(_ key: String, in obj: Any) -> String? {
+        if let d = obj as? [String: Any] {
+            if let v = d[key] as? String { return v }
+            for v in d.values { if let r = find(key, in: v) { return r } }
+        } else if let a = obj as? [Any] {
+            for v in a { if let r = find(key, in: v) { return r } }
+        }
+        return nil
+    }
+}
