@@ -47,6 +47,9 @@ curl -X POST localhost:7777/notify -d '{"app":"com.example.MyApp","title":"Deplo
 | Screenshots (other apps' windows) | Screen Recording |
 | Music / Spotify controls | Automation (Apple Events) |
 | Notifications tab (all apps) | Full Disk Access (reads Notification Center locally) |
+| Calendar & reminders | Calendars, Reminders |
+| AirPods connect banner | Bluetooth |
+| Dark mode toggle | Automation (System Events) |
 | Screen recording | Screen Recording; Microphone if Mic is on (macOS 15+) |
 | YouTube / YT Music / Netflix | Automation, plus "Allow JavaScript from Apple Events" in the browser (Chrome: View › Developer; Safari: Develop menu) |
 
@@ -79,7 +82,11 @@ brew install --cask notchisland
 - [ ] Scrolling capture
 - [ ] Phase 3: YouTube / YT Music / Netflix, display brightness + mirror/extend, sounds & haptics
 - [x] Live activities: Claude Code hooks, local activity API, glass UI
-- [ ] Phase 4: more live activities (calls, Pomodoro, downloads, AirPods, charging), calendar & reminders, clipboard, notes
+- [x] Allow / Deny Claude Code permission requests from the island (PermissionRequest hook)
+- [x] Display controls (brightness built-in + external DDC beta, Mirror/Extend, Night Shift, Dark mode)
+- [x] Live activities: downloads, charging, AirPods, Zoom/Meet calls, Pomodoro, meeting Join alerts
+- [x] Calendar & reminders (type to add events), clipboard history, quick note
+- [ ] Phase 4 leftovers: (calls, Pomodoro, downloads, AirPods, charging), calendar & reminders, clipboard, notes
 - [ ] Phase 5: messages, smart home, your-app notifications, AI usage, lock-screen player, lyrics, Spotify extras
 
 ## License

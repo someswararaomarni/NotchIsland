@@ -1,0 +1,251 @@
+import SwiftUI
+import EventKit
+
+// MARK: - Display controls
+
+struct DisplaySection: View {
+    @ObservedObject var d = DisplayController.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(d.screens) { s in
+                HStack(spacing: 10) {
+                    Image(systemName: s.builtIn ? "laptopcomputer" : "display")
+                        .font(.system(size: 13)).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(s.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                            if !s.builtIn { Text("beta").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondary) }
+                            Spacer()
+                            Text("\(Int((d.brightness[s.id] ?? 0) * 100))%").font(.system(size: 10).monospacedDigit())
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        BrightnessBar(value: Binding(get: { d.brightness[s.id] ?? 0.5 },
+                                                     set: { d.setBrightness($0, for: s.id) }))
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                if d.screens.count > 1 {
+                    SelectPill(title: "Extend", icon: "rectangle.split.2x1", selected: !d.mirrored) { d.setMirrored(false) }
+                    SelectPill(title: "Mirror", icon: "rectangle.on.rectangle", selected: d.mirrored) { d.setMirrored(true) }
+                }
+                SelectPill(title: "Night Shift", icon: "moon.stars", selected: d.nightShift, tint: Theme.orange) {
+                    d.setNightShift(!d.nightShift)
+                }
+                SelectPill(title: "Dark mode", icon: "circle.lefthalf.filled", selected: d.darkMode) { d.setDarkMode(!d.darkMode) }
+            }
+        }
+        .onAppear { d.refresh() }
+    }
+}
+
+struct BrightnessBar: View {
+    @Binding var value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(LinearGradient(colors: [Theme.accent.opacity(0.7), Theme.accent], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(10, g.size.width * value))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                value = min(max(v.location.x / g.size.width, 0), 1)
+            })
+        }
+        .frame(height: 10)
+    }
+}
+
+// MARK: - Pomodoro
+
+struct PomodoroSection: View {
+    @ObservedObject var p = Pomodoro.shared
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "timer").font(.system(size: 14)).frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Focus timer").font(.system(size: 12, weight: .bold))
+                Text(p.isActive ? "\(p.phase.rawValue) · round \(p.round) of 4" : "Long break after every 4th round")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            if p.isActive {
+                PomodoroButtons()
+            } else {
+                ForEach([15, 25, 50], id: \.self) { m in
+                    SelectPill(title: "\(m) min", selected: false) { p.start(minutes: m) }
+                }
+            }
+        }
+    }
+}
+
+struct PomodoroButtons: View {
+    @ObservedObject var p = Pomodoro.shared
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { p.running ? p.pause() : p.start() } label: {
+                Label(p.running ? "Pause" : "Resume", systemImage: p.running ? "pause.fill" : "play.fill")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            Button { p.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+}
+
+// MARK: - Calendar
+
+struct CalendarTab: View {
+    @ObservedObject var cal = CalendarStore.shared
+    @State private var text = ""
+
+    var body: some View {
+        if !cal.calendarAccess && !cal.reminderAccess {
+            VStack(spacing: 8) {
+                Image(systemName: "calendar.badge.clock").font(.system(size: 24)).foregroundStyle(Theme.accent)
+                Text("See your week and reminders here").font(.system(size: 14, weight: .bold))
+                Button("Allow Calendar & Reminders") { cal.requestAccess() }
+                    .buttonStyle(PillButtonStyle(fill: Theme.accent))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Add event: \"Lunch with Rita tomorrow 1pm\"", text: $text)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                        .onSubmit { cal.addEvent(from: text); text = "" }
+                    if !cal.lastMessage.isEmpty {
+                        Text(cal.lastMessage).font(.system(size: 10)).foregroundStyle(Theme.green).lineLimit(1)
+                    }
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            if cal.events.isEmpty {
+                                Text("Nothing in the next 7 days").font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                            }
+                            ForEach(cal.events, id: \.eventIdentifier) { e in EventRow(event: e) }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("REMINDERS").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 5) {
+                            if cal.reminders.isEmpty {
+                                Text("All done").font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                            }
+                            ForEach(cal.reminders, id: \.calendarItemIdentifier) { r in
+                                Button { withAnimation(Motion.content) { cal.complete(r) } } label: {
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Image(systemName: "circle").font(.system(size: 11))
+                                            .foregroundStyle(Color(cgColor: r.calendar.cgColor))
+                                        Text(r.title ?? "").font(.system(size: 11)).lineLimit(2)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .frame(width: 190)
+            }
+        }
+    }
+}
+
+struct EventRow: View {
+    let event: EKEvent
+    var body: some View {
+        HStack(spacing: 8) {
+            Capsule().fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title ?? "").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(when).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 4)
+            if let link = CalendarStore.joinURL(event) {
+                Button("Join") { NSWorkspace.shared.open(link) }
+                    .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 22))
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var when: String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(event.startDate) ? "Today" : cal.isDateInTomorrow(event.startDate) ? "Tomorrow"
+            : event.startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        if event.isAllDay { return "\(day) · all day" }
+        return "\(day) · \(event.startDate.formatted(date: .omitted, time: .shortened)) – \(event.endDate.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
+// MARK: - Clipboard & note
+
+struct ClipboardTab: View {
+    @ObservedObject var clip = ClipboardHistory.shared
+    @AppStorage("quickNote") private var note = ""
+    @State private var copiedID: UUID?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("CLIPBOARD · \(clip.items.count)").font(.system(size: 9, weight: .bold)).kerning(0.8)
+                        .foregroundStyle(Theme.secondary)
+                    Spacer()
+                    if !clip.items.isEmpty {
+                        Button("Clear") { clip.clear() }.buttonStyle(SecondaryButtonStyle())
+                    }
+                }
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 4) {
+                        if clip.items.isEmpty {
+                            Text("Things you copy appear here (kept in memory only)").font(.system(size: 11))
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        ForEach(clip.items) { item in
+                            Button { clip.copy(item); copiedID = item.id } label: {
+                                HStack(spacing: 8) {
+                                    if let img = item.image {
+                                        Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 24)
+                                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                                        Text("Image").font(.system(size: 11))
+                                    } else {
+                                        Text(item.text ?? "").font(.system(size: 11)).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text(copiedID == item.id ? "Copied" : item.date.formatted(date: .omitted, time: .shortened))
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(copiedID == item.id ? Theme.green : Theme.secondary)
+                                }
+                                .padding(.horizontal, 8).frame(height: 28)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { Button("Remove") { clip.remove(item) } }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("QUICK NOTE").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
+                TextEditor(text: $note)
+                    .font(.system(size: 12))
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+            }
+            .frame(width: 200)
+        }
+    }
+}

@@ -48,6 +48,9 @@ targets:
         LSUIElement: true
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: MIT License
+        NSCalendarsFullAccessUsageDescription: NotchIsland shows your upcoming events and lets you add events by typing.
+        NSRemindersFullAccessUsageDescription: NotchIsland shows your reminders so you can check them off from the island.
+        NSBluetoothAlwaysUsageDescription: NotchIsland shows when your AirPods or headphones connect, with their battery.
         NSMicrophoneUsageDescription: NotchIsland records your microphone only when you turn on Mic for a screen recording.
         NSAppleEventsUsageDescription: NotchIsland controls Music and Spotify to show what's playing and let you skip or pause.
     entitlements:

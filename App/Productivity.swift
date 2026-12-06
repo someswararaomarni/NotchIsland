@@ -1,0 +1,182 @@
+import AppKit
+import EventKit
+import SwiftUI
+
+// MARK: - Calendar & reminders
+
+final class CalendarStore: ObservableObject {
+    static let shared = CalendarStore()
+    let store = EKEventStore()
+
+    @Published private(set) var events: [EKEvent] = []
+    @Published private(set) var reminders: [EKReminder] = []
+    @Published private(set) var calendarAccess = false
+    @Published private(set) var reminderAccess = false
+    @Published var lastMessage = ""
+    private var timer: Timer?
+    private var alerted: Set<String> = []
+
+    private init() {
+        calendarAccess = EKEventStore.authorizationStatus(for: .event) == .fullAccess
+        reminderAccess = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            self?.reload()
+        }
+        reload()
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.reload(); self?.meetingAlerts()
+        }
+    }
+
+    func requestAccess() {
+        store.requestFullAccessToEvents { ok, _ in
+            DispatchQueue.main.async { self.calendarAccess = ok; self.reload() }
+        }
+        store.requestFullAccessToReminders { ok, _ in
+            DispatchQueue.main.async { self.reminderAccess = ok; self.reload() }
+        }
+    }
+
+    func reload() {
+        if calendarAccess {
+            let start = Calendar.current.startOfDay(for: Date())
+            let end = Calendar.current.date(byAdding: .day, value: 7, to: start)!
+            let pred = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+            events = store.events(matching: pred)
+                .filter { $0.endDate > Date() }
+                .sorted { $0.startDate < $1.startDate }
+                .prefix(30).map { $0 }
+        }
+        if reminderAccess {
+            let pred = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+            store.fetchReminders(matching: pred) { list in
+                let sorted = (list ?? []).sorted {
+                    ($0.dueDateComponents?.date ?? .distantFuture) < ($1.dueDateComponents?.date ?? .distantFuture)
+                }
+                DispatchQueue.main.async { self.reminders = Array(sorted.prefix(20)) }
+            }
+        }
+    }
+
+    func complete(_ r: EKReminder) {
+        r.isCompleted = true
+        try? store.save(r, commit: true)
+        Haptics.tick()
+        reload()
+    }
+
+    /// "Lunch with Rita tomorrow 1pm" → event tomorrow 13:00–14:00 titled "Lunch with Rita".
+    func addEvent(from text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, calendarAccess else { return }
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+        let match = detector?.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed))
+        var title = trimmed
+        var start = Calendar.current.date(byAdding: .hour, value: 1, to: Date())!
+        var duration: TimeInterval = 3600
+        if let m = match, let d = m.date {
+            start = d
+            if m.duration > 0 { duration = m.duration }
+            if let r = Range(m.range, in: trimmed) {
+                title = trimmed.replacingCharacters(in: r, with: "")
+                    .replacingOccurrences(of: "  ", with: " ")
+                    .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+            }
+        }
+        let e = EKEvent(eventStore: store)
+        e.title = title.isEmpty ? trimmed : title
+        e.startDate = start
+        e.endDate = start.addingTimeInterval(duration)
+        e.calendar = store.defaultCalendarForNewEvents
+        do {
+            try store.save(e, span: .thisEvent)
+            lastMessage = "Added: \(e.title ?? "") · \(start.formatted(date: .abbreviated, time: .shortened))"
+            Haptics.tick()
+            reload()
+        } catch { lastMessage = error.localizedDescription }
+    }
+
+    /// A join link from the event's URL, location or notes (Zoom, Meet, Teams, Webex).
+    static func joinURL(_ e: EKEvent) -> URL? {
+        if let u = e.url, isMeeting(u.absoluteString) { return u }
+        let text = [e.location, e.notes].compactMap { $0 }.joined(separator: " ")
+        let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let links = det?.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url) ?? []
+        return links.first { isMeeting($0.absoluteString) }
+    }
+
+    private static func isMeeting(_ s: String) -> Bool {
+        ["zoom.us/", "meet.google.com/", "teams.microsoft.com/", "teams.live.com/", "webex.com/", "facetime.apple.com/"]
+            .contains { s.contains($0) }
+    }
+
+    /// Two minutes before a meeting with a join link: a live activity with Join.
+    private func meetingAlerts() {
+        for e in events {
+            let mins = e.startDate.timeIntervalSinceNow / 60
+            guard mins > -1, mins <= 2, let link = Self.joinURL(e), !alerted.contains(e.eventIdentifier) else { continue }
+            alerted.insert(e.eventIdentifier)
+            var a = LiveActivity(id: "meeting-\(e.eventIdentifier ?? "")", kind: .custom,
+                                 title: e.title ?? "Meeting",
+                                 subtitle: mins > 0.5 ? "Starts in \(Int(mins.rounded())) min" : "Starting now",
+                                 icon: "video.fill", color: Theme.accent)
+            a.link = link
+            a.needsInput = true
+            ActivityCenter.shared.upsert(a)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 300) { ActivityCenter.shared.remove(a.id) }
+        }
+    }
+}
+
+// MARK: - Clipboard history (in memory only; skips password managers' concealed items)
+
+final class ClipboardHistory: ObservableObject {
+    static let shared = ClipboardHistory()
+
+    struct Item: Identifiable, Equatable {
+        let id = UUID()
+        let text: String?
+        let image: NSImage?
+        let date: Date
+        static func == (a: Item, b: Item) -> Bool { a.id == b.id }
+    }
+
+    @Published private(set) var items: [Item] = []
+    private var lastChange = NSPasteboard.general.changeCount
+    private var timer: Timer?
+    private var ignoreNext = false
+    static let limit = 30
+
+    private init() {
+        timer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
+    private func poll() {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != lastChange else { return }
+        lastChange = pb.changeCount
+        if ignoreNext { ignoreNext = false; return }
+        let types = pb.types ?? []
+        let concealed = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"]
+        if types.contains(where: { concealed.contains($0.rawValue) }) { return }
+        if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            items.removeAll { $0.text == s }
+            items.insert(Item(text: s, image: nil, date: Date()), at: 0)
+        } else if let img = NSImage(pasteboard: pb) {
+            items.insert(Item(text: nil, image: img, date: Date()), at: 0)
+        }
+        items = Array(items.prefix(Self.limit))
+    }
+
+    func copy(_ item: Item) {
+        ignoreNext = true
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        if let t = item.text { pb.setString(t, forType: .string) }
+        else if let i = item.image { pb.writeObjects([i]) }
+        Haptics.tick()
+    }
+
+    func remove(_ item: Item) { items.removeAll { $0.id == item.id } }
+    func clear() { items.removeAll() }
+}

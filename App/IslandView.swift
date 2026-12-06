@@ -370,8 +370,8 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, notifications, screenshots, vault, controls
-    static let tools: [Page] = [.music, .notifications, .screenshots, .vault, .controls]
+    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, controls
+    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .controls]
     var icon: String {
         switch self {
         case .music: return "music.note"
@@ -379,6 +379,8 @@ enum Page: Hashable {
         case .vault: return "tray.full"
         case .controls: return "slider.horizontal.3"
         case .notifications: return "bell"
+        case .calendar: return "calendar"
+        case .clipboard: return "doc.on.clipboard"
         case .activity: return "sparkle"
         }
     }
@@ -389,6 +391,8 @@ enum Page: Hashable {
         case .vault: return "Vault"
         case .controls: return "Controls"
         case .notifications: return "Notifications"
+        case .calendar: return "Calendar"
+        case .clipboard: return "Clipboard & Note"
         case .activity(let id): return id
         }
     }
@@ -475,6 +479,8 @@ struct ExpandedView: View {
             case .vault: VaultTab().pageCard()
             case .controls: ControlsTab().pageCard()
             case .notifications: NotificationsTab().pageCard()
+            case .calendar: CalendarTab().pageCard()
+            case .clipboard: ClipboardTab().pageCard()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -542,10 +548,10 @@ struct ChipRow: View {
 
             Spacer().frame(width: notchWidth + 16)
 
-            // Right of the notch: the four tools.
-            HStack(spacing: 5) {
+            // Right of the notch: the tools.
+            HStack(spacing: 3) {
                 ForEach(Page.tools, id: \.self) { p in
-                    chip(p) { Image(systemName: p.icon).font(.system(size: 12, weight: .semibold)).frame(width: 30) }
+                    chip(p) { Image(systemName: p.icon).font(.system(size: 11, weight: .semibold)).frame(width: 25) }
                         .overlay(alignment: .topTrailing) {
                             if p == .notifications, notes.total > 0 {
                                 Text(notes.total > 99 ? "99+" : "\(notes.total)")
@@ -640,7 +646,29 @@ struct ActivityCard: View {
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                             .buttonStyle(PillButtonStyle(height: 26))
                     }
-                    if let bundle = activity.appBundleID {
+                    if let link = activity.link {
+                        Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
+                    }
+                    if activity.id == Pomodoro.activityID {
+                        PomodoroButtons()
+                    }
+                    if activity.permissionPending {
+                        Button { ActivityCenter.shared.answer(activity.id, .allow) } label: {
+                            Label("Allow", systemImage: "checkmark")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
+                        .keyboardShortcut(.defaultAction)
+                        Button { ActivityCenter.shared.answer(activity.id, .deny) } label: {
+                            Label("Deny", systemImage: "xmark")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: Theme.red.opacity(0.85), fg: .white, height: 26))
+                        Button("In terminal") {
+                            ActivityCenter.shared.answer(activity.id, .terminal)
+                            if let b = activity.appBundleID { focus(b) }
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    } else if let bundle = activity.appBundleID {
                         Button(activity.needsInput ? "Answer in terminal" : "Open") { focus(bundle) }
                             .buttonStyle(PillButtonStyle(fill: activity.needsInput ? .white : Theme.cardHi,
                                                          fg: activity.needsInput ? .black : .white, height: 26))
@@ -1160,6 +1188,10 @@ struct ControlsTab: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
         VStack(alignment: .leading, spacing: 10) {
+            DisplaySection()
+            Divider().overlay(Color.white.opacity(0.1))
+            PomodoroSection()
+            Divider().overlay(Color.white.opacity(0.1))
             HStack(spacing: 12) {
                 Image(systemName: "cup.and.saucer.fill")
                     .font(.system(size: 18))

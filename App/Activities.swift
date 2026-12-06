@@ -27,6 +27,8 @@ struct LiveActivity: Identifiable, Equatable {
     var finished = false
     var appBundleID: String? = nil         // app to bring forward from the card
     var fileURL: URL? = nil                // a result file (e.g. a saved recording)
+    var permissionPending = false          // Claude is waiting for Allow/Deny from the island
+    var link: URL? = nil                   // e.g. a meeting's Join link
     var updated = Date()
 
     /// Lower = more important (wins the closed pill).
@@ -71,6 +73,27 @@ final class ActivityCenter: ObservableObject {
         guard var a = activities.first(where: { $0.id == id }) else { return }
         change(&a)
         upsert(a)
+    }
+
+    // MARK: Claude permission requests answered from the island
+
+    enum PermissionAnswer { case allow, deny, terminal }
+    private var pendingPermissions: [String: (PermissionAnswer) -> Void] = [:]
+
+    func hold(permissionFor id: String, respond: @escaping (PermissionAnswer) -> Void) {
+        pendingPermissions[id]?(.terminal)       // an older request for the same session falls back to the terminal
+        pendingPermissions[id] = respond
+    }
+
+    func answer(_ id: String, _ a: PermissionAnswer) {
+        guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
+        respond(a)
+        update(id) {
+            $0.permissionPending = false
+            $0.needsInput = false
+            if a == .deny { $0.detail = "Denied from the island" } else { $0.detail = nil }
+        }
+        Haptics.tick()
     }
 
     func remove(_ id: String) {
@@ -148,6 +171,35 @@ enum ClaudeHookMapper {
 
         default: break
         }
+    }
+
+    /// PermissionRequest hook: show Allow/Deny on the island and answer Claude with the choice.
+    static func handlePermission(_ json: [String: Any], respond: @escaping (Data) -> Void) {
+        let center = ActivityCenter.shared
+        let session = json["session_id"] as? String ?? "claude"
+        let id = "claude-" + session
+        let project = URL(fileURLWithPath: json["cwd"] as? String ?? "").lastPathComponent
+        var a = center.activities.first { $0.id == id } ??
+            LiveActivity(id: id, kind: .agent, title: "Claude Code", subtitle: project, icon: "sparkle",
+                         color: Theme.orange, appBundleID: (json["_app"] as? String) ?? terminalBundle())
+        a.needsInput = true
+        a.permissionPending = true
+        a.finished = false
+        a.detail = "Wants to run: " + describe(json)
+        center.hold(permissionFor: id) { answer in
+            let body: [String: Any]
+            switch answer {
+            case .allow:
+                body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]]
+            case .deny:
+                body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest",
+                                               "decision": ["behavior": "deny", "message": "Denied from NotchIsland"]]]
+            case .terminal:
+                body = [:]   // no decision: Claude shows its normal prompt in the terminal
+            }
+            respond((try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8))
+        }
+        center.upsert(a)
     }
 
     private static func describe(_ json: [String: Any]) -> String {
@@ -231,9 +283,15 @@ final class LocalServer {
             var buf = buffer
             if let data { buf.append(data) }
             if let req = Self.parse(buf) {
-                self.route(req.method, req.path, req.body)
-                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
-                conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+                var sent = false
+                let reply: (Data) -> Void = { body in
+                    guard !sent else { return }
+                    sent = true
+                    var resp = Data("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n".utf8)
+                    resp.append(body)
+                    conn.send(content: resp, completion: .contentProcessed { _ in conn.cancel() })
+                }
+                if !self.route(req.method, req.path, req.body, reply: reply) { reply(Data("ok".utf8)) }
             } else if done || error != nil || buf.count > (1 << 20) {
                 conn.cancel()
             } else {
@@ -259,13 +317,33 @@ final class LocalServer {
         return (String(first[0]), String(first[1]), Data(body.prefix(length)))
     }
 
-    private func route(_ method: String, _ fullPath: String, _ body: Data) {
+    /// Returns true when the route answers later through `reply` (held requests).
+    private func route(_ method: String, _ fullPath: String, _ body: Data, reply: @escaping (Data) -> Void) -> Bool {
         guard method == "POST",
-              var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return }
+              var json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return false }
         let comps = URLComponents(string: fullPath)
         let path = comps?.path ?? fullPath
         if let app = comps?.queryItems?.first(where: { $0.name == "app" })?.value, !app.isEmpty {
             json["_app"] = app
+        }
+        // Debug only (NI_PIN set): simulate pressing Allow/Deny.
+        if path == "/debug/answer", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+            let id = json["id"] as? String ?? ""
+            let a: ActivityCenter.PermissionAnswer = (json["a"] as? String) == "deny" ? .deny : (json["a"] as? String) == "terminal" ? .terminal : .allow
+            DispatchQueue.main.async { ActivityCenter.shared.answer(id, a) }
+            return false
+        }
+        if path == "/hook/claude-permission" {
+            let j = json
+            DispatchQueue.main.async {
+                ClaudeHookMapper.handlePermission(j) { data in reply(data) }
+            }
+            // Safety net: if nobody answers in ~9 minutes, let Claude ask in the terminal.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 540) {
+                let id = "claude-" + (j["session_id"] as? String ?? "claude")
+                ActivityCenter.shared.answer(id, .terminal)
+            }
+            return true
         }
         DispatchQueue.main.async {
             switch path {
@@ -282,13 +360,17 @@ final class LocalServer {
             default: break
             }
         }
+        return false
     }
 }
 
 // MARK: - Installing Claude Code hooks
 
 enum ClaudeHookInstaller {
-    static let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+    /// Held until you press Allow/Deny on the island; its reply (stdout) is Claude's decision.
+    static let permissionCommand = "curl -s -m 590 -X POST --data-binary @- \"http://127.0.0.1:\(LocalServer.port)/hook/claude-permission?app=${__CFBundleIdentifier}\" 2>/dev/null || true"
+
+    static let events = ["PermissionRequest", "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
                          "Notification", "Stop", "SubagentStop", "SessionEnd"]
     /// `__CFBundleIdentifier` is set by macOS to the app that launched the shell (Terminal, Ghostty, VS Code, Claude…).
     static let command = "curl -s -m 1 -X POST --data-binary @- \"http://127.0.0.1:\(LocalServer.port)/hook/claude?app=${__CFBundleIdentifier}\" >/dev/null 2>&1 || true"
@@ -297,7 +379,7 @@ enum ClaudeHookInstaller {
     }
 
     static var isInstalled: Bool {
-        (try? String(contentsOf: settingsURL))?.contains("/hook/claude?app=") ?? false
+        (try? String(contentsOf: settingsURL))?.contains("/hook/claude-permission") ?? false
     }
 
     /// Adds our hook to ~/.claude/settings.json, keeping everything already there. Backs up first.
@@ -311,15 +393,17 @@ enum ClaudeHookInstaller {
             root = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        let entry: [String: Any] = ["type": "command", "command": command]
         for event in events {
+            let entry: [String: Any] = event == "PermissionRequest"
+                ? ["type": "command", "command": permissionCommand, "timeout": 600]
+                : ["type": "command", "command": command]
             var groups = hooks[event] as? [[String: Any]] ?? []
             let already = groups.contains { g in
                 (g["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String)?.contains("/hook/claude") == true } == true
             }
             if !already {
                 var group: [String: Any] = ["hooks": [entry]]
-                if event == "PreToolUse" || event == "PostToolUse" { group["matcher"] = "*" }
+                if ["PreToolUse", "PostToolUse", "PermissionRequest"].contains(event) { group["matcher"] = "*" }
                 groups.append(group)
             }
             hooks[event] = groups

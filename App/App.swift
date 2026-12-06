@@ -21,11 +21,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
+        SystemActivities.start()
+        _ = CalendarStore.shared
+        _ = ClipboardHistory.shared
         // Debug: NI_EDIT=/path/to.png opens the screenshot editor on launch.
         if let path = ProcessInfo.processInfo.environment["NI_EDIT"] { EditorWindow.show(URL(fileURLWithPath: path)) }
         // Upgrade an older NotchIsland hook (installed earlier via Set Up) to the version that reports the app.
         if let text = try? String(contentsOf: ClaudeHookInstaller.settingsURL),
-           text.contains("/hook/claude"), !text.contains("/hook/claude?app=") {
+           text.contains("/hook/claude"), !text.contains("/hook/claude-permission") {
             try? ClaudeHookInstaller.install()
         }
         // When an agent needs you, pop the island open on its card for a few seconds.
@@ -41,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Debug: NI_EXPANDED=music|screenshots|vault|controls opens the island on launch.
         if let t = ProcessInfo.processInfo.environment["NI_EXPANDED"] {
             state.tab = IslandTab.allCases.first { $0.rawValue.lowercased() == t } ?? .music
-            state.lastPage = [IslandTab.music: Page.music, .screenshots: .screenshots, .vault: .vault, .controls: .controls, .notifications: .notifications][state.tab]
+            state.lastPage = [IslandTab.music: Page.music, .screenshots: .screenshots, .vault: .vault, .controls: .controls, .notifications: .notifications, .calendar: .calendar, .clipboard: .clipboard][state.tab]
             state.setExpanded(true)
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,

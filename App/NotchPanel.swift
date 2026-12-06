@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case music = "Music", screenshots = "Screenshots", vault = "Vault", controls = "Controls", notifications = "Notifications"
+    case music = "Music", screenshots = "Screenshots", vault = "Vault", controls = "Controls", notifications = "Notifications", calendar = "Calendar", clipboard = "Clipboard"
     var id: String { rawValue }
 }
 
