@@ -7,7 +7,7 @@ enum Theme {
     static let card = Color.white.opacity(0.08)
     static let cardHi = Color.white.opacity(0.16)
     static let secondary = Color.white.opacity(0.55)
-    static let accent = Color(red: 0.39, green: 0.82, blue: 1.0)      // #64d2ff
+    static var accent: Color { Tint.shared.color }                    // adaptive tint
     static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let red = Color(red: 1.0, green: 0.27, blue: 0.23)
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
@@ -15,14 +15,14 @@ enum Theme {
 
 struct PillButtonStyle: ButtonStyle {
     var fill: Color = Theme.card
-    var fg: Color = .white
+    var fg: Color? = nil
     var height: CGFloat = 28
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: height < 26 ? 11 : 12, weight: .semibold))
             .padding(.horizontal, height < 26 ? 9 : 12).frame(height: height)
             .background(fill.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
-            .foregroundStyle(fg)
+            .foregroundStyle(fg ?? (fill.isLight ? Color.black : Color.white))
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
             .contentShape(Capsule())
@@ -79,12 +79,25 @@ enum Motion {
 
 extension View {
     /// Frosted card: translucent fill + hairline border (Apple-native style).
-    func glass(_ radius: CGFloat = 16, fill: Double = 0.08) -> some View {
-        background(
+    func glass(_ radius: CGFloat = 16, fill: Double = 0.05) -> some View {
+        modifier(TintedCard(radius: radius, fill: fill))
+    }
+}
+
+/// Solid card on the dark base with a faint tint wash and tinted hairline.
+struct TintedCard: ViewModifier {
+    var radius: CGFloat
+    var fill: Double
+    @ObservedObject private var tint = Tint.shared
+    func body(content: Content) -> some View {
+        content.background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Color.white.opacity(fill))
+                .background(
+                    LinearGradient(colors: [tint.color.opacity(0.12), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 1))
+                    .strokeBorder(tint.color.opacity(0.18), lineWidth: 1))
         )
     }
 }
@@ -120,6 +133,7 @@ struct IslandView: View {
     @EnvironmentObject var state: IslandState
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject var music = MusicController.shared
+    @ObservedObject var tint = Tint.shared
     @State private var collapseWork: DispatchWorkItem?
 
     var body: some View {
@@ -151,8 +165,6 @@ struct IslandView: View {
     private var island: some View {
         ZStack(alignment: .top) {
             if state.expanded {
-                RadialGradient(colors: [glow.opacity(0.35), .clear], center: .top, startRadius: 0, endRadius: 320)
-                    .allowsHitTesting(false)
                 ExpandedView(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight)
                     .padding(.top, 0)
                     .padding(.horizontal, 12)
@@ -171,16 +183,21 @@ struct IslandView: View {
         .background {
             ZStack {
                 Color.black
-                FrostedBackground()
-                    .opacity(state.expanded ? 1 : 0)
-                // Solid black under the hardware notch, fading into the frost.
+                // Solid dark base, black under the hardware notch.
                 LinearGradient(stops: [
                     .init(color: .black, location: 0),
                     .init(color: .black, location: geometry.notchHeight / max(size.height, 1)),
-                    .init(color: .black.opacity(0.45), location: min(1, (geometry.notchHeight + 40) / max(size.height, 1))),
-                    .init(color: .black.opacity(0.35), location: 1),
+                    .init(color: Color(red: 0.055, green: 0.055, blue: 0.07), location: min(1, (geometry.notchHeight + 50) / max(size.height, 1))),
+                    .init(color: Color(red: 0.07, green: 0.07, blue: 0.085), location: 1),
                 ], startPoint: .top, endPoint: .bottom)
                 .opacity(state.expanded ? 1 : 0)
+                // Adaptive tint glow.
+                RadialGradient(colors: [tint.color.opacity(0.32), .clear], center: UnitPoint(x: 0.2, y: 0.35),
+                               startRadius: 0, endRadius: 360)
+                    .opacity(state.expanded ? 1 : 0)
+                RadialGradient(colors: [tint.color.opacity(0.16), .clear], center: UnitPoint(x: 0.95, y: 1.1),
+                               startRadius: 0, endRadius: 300)
+                    .opacity(state.expanded ? 1 : 0)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 26 : 12,
@@ -444,6 +461,7 @@ struct ChipRow: View {
     @Binding var selection: Page?
     var notchWidth: CGFloat
     @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject private var tint = Tint.shared
     @Namespace private var ns
 
     var body: some View {
@@ -508,7 +526,7 @@ struct ChipRow: View {
                 .background(Capsule().fill(Color.white.opacity(0.06)))
                 .background {
                     if selection == p {
-                        Capsule().fill(Color.white.opacity(0.2)).matchedGeometryEffect(id: "chip", in: ns)
+                        Capsule().fill(Theme.accent.opacity(0.3)).matchedGeometryEffect(id: "chip", in: ns)
                     }
                 }
                 .contentShape(Capsule())
@@ -636,6 +654,7 @@ struct Artwork: View {
 
 struct MusicTab: View {
     @ObservedObject var music = MusicController.shared
+    @ObservedObject private var tint = Tint.shared
     @State private var source = MusicSource.preferred
 
     var body: some View {
@@ -693,9 +712,12 @@ struct MusicTab: View {
                         .buttonStyle(PressableStyle())
                         Button { Haptics.tick(); music.command("playpause") } label: {
                             Image(systemName: music.playing ? "pause.fill" : "play.fill")
-                                .font(.system(size: 24))
+                                .font(.system(size: 17, weight: .bold))
                                 .contentTransition(.symbolEffect(.replace))
-                                .frame(width: 30)
+                                .frame(width: 38, height: 38)
+                                .background(Theme.accent, in: Circle())
+                                .foregroundStyle(Tint.shared.onAccent)
+                                .shadow(color: Theme.accent.opacity(0.5), radius: 8, y: 2)
                         }
                         .buttonStyle(PressableStyle())
                         Button { Haptics.tick(); music.command("next track") } label: {
@@ -734,19 +756,19 @@ struct RecordPanel: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
                 ForEach(RecordArea.allCases) { a in
-                    SelectPill(title: a.rawValue, icon: a.icon, selected: rec.area == a, tint: .white) { rec.area = a }
+                    SelectPill(title: a.rawValue, icon: a.icon, selected: rec.area == a) { rec.area = a }
                 }
                 Spacer()
                 ForEach(RecordQuality.allCases) { q in
-                    SelectPill(title: q.label, selected: rec.quality == q, tint: .white) { rec.quality = q }
+                    SelectPill(title: q.label, selected: rec.quality == q) { rec.quality = q }
                 }
             }
             HStack(spacing: 5) {
                 Text("AUDIO").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
-                SelectPill(title: "System sound", icon: "speaker.wave.2.fill", selected: rec.systemAudio, tint: Theme.accent) {
+                SelectPill(title: "System sound", icon: "speaker.wave.2.fill", selected: rec.systemAudio) {
                     rec.systemAudio.toggle()
                 }
-                SelectPill(title: "Microphone", icon: "mic.fill", selected: rec.microphone, tint: Theme.accent) {
+                SelectPill(title: "Microphone", icon: "mic.fill", selected: rec.microphone) {
                     rec.microphone.toggle()
                 }
                 Text(audioSummary).font(.system(size: 10)).foregroundStyle(Theme.secondary)
@@ -815,6 +837,7 @@ struct BrowserExtras: View {
 /// Song progress bar that moves smoothly between the 2-second polls.
 struct SongProgress: View {
     @ObservedObject var music = MusicController.shared
+    @ObservedObject private var tint = Tint.shared
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
@@ -824,7 +847,7 @@ struct SongProgress: View {
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.white.opacity(0.18))
-                        Capsule().fill(Color.white)
+                        Capsule().fill(Theme.accent)
                             .frame(width: music.duration > 0 ? g.size.width * pos / music.duration : 0)
                     }
                 }
@@ -868,7 +891,7 @@ struct ScreenshotsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
-                SelectPill(title: "Screenshot", icon: "camera", selected: !recordMode, tint: Theme.accent) { recordMode = false }
+                SelectPill(title: "Screenshot", icon: "camera", selected: !recordMode) { recordMode = false }
                 SelectPill(title: "Record", icon: "record.circle", selected: recordMode, tint: Theme.red) { recordMode = true }
             }
             if recordMode { RecordPanel() } else { shots }
@@ -893,7 +916,7 @@ struct ScreenshotsTab: View {
                         store.capture(mode) { toast = "Saved & copied" }
                     }
                 } label: { Label("Capture", systemImage: "camera.fill") }
-                .buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black))
+                .buttonStyle(PillButtonStyle(fill: Theme.accent))
             }
 
             HStack {
@@ -985,7 +1008,7 @@ struct VaultTab: View {
                     Text("Temporary vault").font(.system(size: 16, weight: .bold))
                     Text("Park files for uploads. Everything is deleted after 24 hours.")
                         .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                    Button("Create vault") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent, fg: .black))
+                    Button("Create vault") { vault.create() }.buttonStyle(PillButtonStyle(fill: Theme.accent))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1057,8 +1080,8 @@ struct ControlsTab: View {
                 Image(systemName: "cup.and.saucer.fill")
                     .font(.system(size: 18))
                     .frame(width: 40, height: 40)
-                    .background(awake.isOn ? Theme.orange : Theme.card, in: Circle())
-                    .foregroundStyle(awake.isOn ? .black : .white)
+                    .background(awake.isOn ? Theme.accent : Theme.card, in: Circle())
+                    .foregroundStyle(awake.isOn ? Tint.shared.onAccent : .white)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Keep awake").font(.system(size: 14, weight: .bold))
                     Text(status).font(.system(size: 12)).foregroundStyle(awake.isOn ? Theme.green : Theme.secondary)
@@ -1066,9 +1089,9 @@ struct ControlsTab: View {
                 Spacer()
             }
             HStack(spacing: 6) {
-                SelectPill(title: "Off", selected: !awake.isOn, tint: .white) { Haptics.tick(); awake.disable() }
+                SelectPill(title: "Off", selected: !awake.isOn) { Haptics.tick(); awake.disable() }
                 ForEach(options, id: \.0) { opt in
-                    SelectPill(title: opt.0, selected: awake.selectedMinutes == (opt.1 ?? -1), tint: Theme.orange) {
+                    SelectPill(title: opt.0, selected: awake.selectedMinutes == (opt.1 ?? -1)) {
                         Haptics.tick(); awake.enable(minutes: opt.1)
                     }
                 }
@@ -1136,7 +1159,8 @@ struct HapticsRow: View {
 /// High-contrast switch that reads clearly on frosted glass.
 struct GlassSwitch: View {
     @Binding var isOn: Bool
-    var tint: Color = Theme.green
+    @ObservedObject private var adaptive = Tint.shared
+    private var tint: Color { adaptive.color }
     var body: some View {
         Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isOn.toggle() } } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
@@ -1156,8 +1180,10 @@ struct SelectPill: View {
     let title: String
     var icon: String? = nil
     let selected: Bool
-    var tint: Color = Theme.accent
+    var tint: Color? = nil          // nil = adaptive tint
     let action: () -> Void
+    @ObservedObject private var adaptive = Tint.shared
+    private var fillColor: Color { tint ?? adaptive.color }
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
@@ -1166,9 +1192,10 @@ struct SelectPill: View {
             }
             .font(.system(size: 12, weight: .semibold))
             .padding(.horizontal, 12).frame(height: 28)
-            .background(Capsule().fill(selected ? tint : Color.black.opacity(0.35)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.14)))
-            .foregroundStyle(selected ? .black : .white)
+            .background(Capsule().fill(selected ? fillColor : Color.white.opacity(0.06)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.1)))
+            .foregroundStyle(selected ? (fillColor.isLight ? Color.black : Color.white) : Color.white.opacity(0.85))
+            .shadow(color: selected ? fillColor.opacity(0.35) : .clear, radius: 6, y: 2)
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selected)
         }
         .buttonStyle(PressableStyle())
