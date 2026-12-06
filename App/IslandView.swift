@@ -23,6 +23,8 @@ struct PillButtonStyle: ButtonStyle {
             .padding(.horizontal, height < 26 ? 9 : 12).frame(height: height)
             .background(fill.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
             .foregroundStyle(fg)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
             .contentShape(Capsule())
     }
 }
@@ -36,8 +38,18 @@ struct IconCircleStyle: ButtonStyle {
             .frame(width: size, height: size)
             .background(primary ? Color.white : Theme.card, in: Circle())
             .foregroundStyle(primary ? .black : .white)
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
             .contentShape(Circle())
+    }
+}
+
+/// Springy press feedback for plain buttons.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
@@ -269,6 +281,7 @@ struct ExpandedView: View {
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject var music = MusicController.shared
     @State private var page: Page?
+    @State private var appeared = false
 
     private var pages: [Page] { live.sorted.map { .activity($0.id) } + Page.tools }
 
@@ -289,6 +302,11 @@ struct ExpandedView: View {
                         card(p)
                             .padding(.horizontal, 1)
                             .containerRelativeFrame(.horizontal)
+                            .scrollTransition(.interactive, axis: .horizontal) { view, phase in
+                                view.scaleEffect(1 - abs(phase.value) * 0.08)
+                                    .opacity(1 - abs(phase.value) * 0.55)
+                                    .blur(radius: abs(phase.value) * 3)
+                            }
                             .id(p)
                     }
                 }
@@ -296,9 +314,16 @@ struct ExpandedView: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $page)
+            .overlay(alignment: .bottom) { PageDots(pages: pages, current: page).offset(y: 7) }
         }
-        .onAppear { page = bestPage }
-        .onChange(of: page) { _, new in
+        .blur(radius: appeared ? 0 : 8)
+        .opacity(appeared ? 1 : 0)
+        .onAppear {
+            page = bestPage
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.85).delay(0.05)) { appeared = true }
+        }
+        .onChange(of: page) { old, new in
+            if old != nil, new != nil, old != new { Haptics.tick() }
             if let new, case .activity = new {} else if let new { state.lastPage = new }
         }
         .onChange(of: state.focusedActivity) { _, id in
@@ -323,11 +348,28 @@ struct ExpandedView: View {
     }
 }
 
+struct PageDots: View {
+    let pages: [Page]
+    let current: Page?
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(pages, id: \.self) { p in
+                Capsule()
+                    .fill(Color.white.opacity(p == current ? 0.9 : 0.25))
+                    .frame(width: p == current ? 14 : 5, height: 5)
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: current)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Activities first (with progress rings), then the tool icons. Doubles as the page indicator.
 struct ChipRow: View {
     let pages: [Page]
     @Binding var selection: Page?
     @ObservedObject var live = ActivityCenter.shared
+    @Namespace private var ns
 
     var body: some View {
         HStack(spacing: 6) {
@@ -367,10 +409,15 @@ struct ChipRow: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(selection == p ? .white : Theme.secondary)
                 .frame(height: 30)
-                .background(Capsule().fill(Color.white.opacity(selection == p ? 0.18 : 0.07)))
+                .background(Capsule().fill(Color.white.opacity(0.06)))
+                .background {
+                    if selection == p {
+                        Capsule().fill(Color.white.opacity(0.2)).matchedGeometryEffect(id: "chip", in: ns)
+                    }
+                }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 }
 
@@ -487,10 +534,10 @@ struct MusicTab: View {
     var body: some View {
         if music.app.isEmpty {
             HStack(spacing: 16) {
-                Artwork(url: nil, size: 96, radius: 16)
+                Artwork(url: nil, size: 96, radius: 18)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Nothing playing").font(.system(size: 18, weight: .bold))
-                    Text("Start a song in Music or Spotify.").foregroundStyle(Theme.secondary)
+                    Text("Nothing playing").font(.system(size: 18, weight: .bold, design: .rounded))
+                    Text("Start a song in Music or Spotify.").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                     HStack {
                         Button("Open Music") { open("com.apple.Music") }.buttonStyle(PillButtonStyle())
                         Button("Open Spotify") { open("com.spotify.client") }.buttonStyle(PillButtonStyle())
@@ -500,31 +547,54 @@ struct MusicTab: View {
             }
             .frame(maxHeight: .infinity)
         } else {
-            HStack(spacing: 18) {
-                Artwork(url: music.artworkURL, size: 112, radius: 18)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(music.app.uppercased())
-                        .font(.system(size: 10, weight: .semibold)).kerning(0.8)
-                        .foregroundStyle(Theme.secondary)
-                    Text(music.title.isEmpty ? "Not playing" : music.title)
-                        .font(.system(size: 18, weight: .bold)).lineLimit(1)
-                    Text(music.artist).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
-                    Spacer(minLength: 8)
-                    HStack(spacing: 14) {
-                        Button { music.command("previous track") } label: { Image(systemName: "backward.fill") }
-                            .buttonStyle(IconCircleStyle())
-                        Button { music.command("playpause") } label: {
-                            Image(systemName: music.playing ? "pause.fill" : "play.fill")
-                        }
-                        .buttonStyle(IconCircleStyle(size: 48, primary: true))
-                        Button { music.command("next track") } label: { Image(systemName: "forward.fill") }
-                            .buttonStyle(IconCircleStyle())
+            HStack(spacing: 16) {
+                Artwork(url: music.artworkURL, size: 108, radius: 18)
+                    .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
+                    .scaleEffect(music.playing ? 1 : 0.92)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(music.app.uppercased())
+                            .font(.system(size: 9, weight: .bold)).kerning(1)
+                            .foregroundStyle(Theme.secondary)
                         Spacer()
                         if music.playing { Equalizer() }
                     }
+                    Text(music.title.isEmpty ? "Not playing" : music.title)
+                        .font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
+                    Text(music.artist).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    SongProgress()
+                    HStack(spacing: 22) {
+                        Spacer()
+                        Button { Haptics.tick(); music.command("previous track") } label: {
+                            Image(systemName: "backward.fill").font(.system(size: 17))
+                        }
+                        .buttonStyle(PressableStyle())
+                        Button { Haptics.tick(); music.command("playpause") } label: {
+                            Image(systemName: music.playing ? "pause.fill" : "play.fill")
+                                .font(.system(size: 24))
+                                .contentTransition(.symbolEffect(.replace))
+                                .frame(width: 30)
+                        }
+                        .buttonStyle(PressableStyle())
+                        Button { Haptics.tick(); music.command("next track") } label: {
+                            Image(systemName: "forward.fill").font(.system(size: 17))
+                        }
+                        .buttonStyle(PressableStyle())
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
                 }
             }
             .frame(maxHeight: .infinity)
+            .background(alignment: .leading) {
+                // Blurred album art wash behind the card.
+                Artwork(url: music.artworkURL, size: 260, radius: 0)
+                    .blur(radius: 50).opacity(0.55)
+                    .offset(x: -60)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -532,6 +602,41 @@ struct MusicTab: View {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
+    }
+}
+
+/// Song progress bar that moves smoothly between the 2-second polls.
+struct SongProgress: View {
+    @ObservedObject var music = MusicController.shared
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+            let elapsed = music.playing ? ctx.date.timeIntervalSince(music.positionStamp) : 0
+            let pos = min(music.position + elapsed, max(music.duration, 0.01))
+            VStack(spacing: 3) {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.18))
+                        Capsule().fill(Color.white)
+                            .frame(width: music.duration > 0 ? g.size.width * pos / music.duration : 0)
+                    }
+                }
+                .frame(height: 4)
+                HStack {
+                    Text(Self.time(pos))
+                    Spacer()
+                    Text("-" + Self.time(max(music.duration - pos, 0)))
+                }
+                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.secondary)
+            }
+        }
+        .opacity(music.duration > 0 ? 1 : 0)
+    }
+
+    static func time(_ t: Double) -> String {
+        let s = Int(t.rounded(.down))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 
@@ -727,6 +832,7 @@ struct ControlsTab: View {
     private let options: [(String, Int?)] = [("30 min", 30), ("1 hour", 60), ("Until off", nil)]
 
     var body: some View {
+        ScrollView(showsIndicators: false) {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
                 Image(systemName: "cup.and.saucer.fill")
@@ -748,10 +854,9 @@ struct ControlsTab: View {
                 }
             }
             Divider().overlay(Color.white.opacity(0.1))
+            HapticsRow()
             ClaudeSetupRow()
-            Spacer()
-            Text("Display, video, sounds & haptics arrive in phase 3.")
-                .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+        }
         }
         .padding(14)
         .glass(16)
@@ -789,5 +894,20 @@ struct ClaudeSetupRow: View {
             }
             .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Theme.orange, fg: installed ? .white : .black))
         }
+    }
+}
+
+struct HapticsRow: View {
+    @State private var on = Haptics.enabled
+    var body: some View {
+        Toggle(isOn: $on) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Haptics").font(.system(size: 13, weight: .bold))
+                Text("Trackpad taps when cards snap, the island opens or an agent needs you")
+                    .font(.system(size: 11)).foregroundStyle(Theme.secondary)
+            }
+        }
+        .toggleStyle(.switch).tint(Theme.green)
+        .onChange(of: on) { _, v in Haptics.enabled = v; if v { Haptics.bump() } }
     }
 }

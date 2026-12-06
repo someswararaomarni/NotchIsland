@@ -188,6 +188,9 @@ final class MusicController: ObservableObject {
     @Published var playing = false
     @Published var app = ""
     @Published var artworkURL: URL?
+    @Published var position: Double = 0      // seconds
+    @Published var duration: Double = 0      // seconds
+    @Published var positionStamp = Date()    // when `position` was read, to animate between polls
     private var timer: Timer?
 
     private init() {
@@ -213,7 +216,9 @@ final class MusicController: ObservableObject {
           if player state is stopped then return "||stopped"
           set extra to ""
           \(t == "Spotify" ? "set extra to artwork url of current track" : "")
-          return (name of current track) & "|" & (artist of current track) & "|" & (player state as string) & "|" & extra
+          set dur to duration of current track
+          \(t == "Spotify" ? "set dur to dur / 1000" : "")
+          return (name of current track) & "|" & (artist of current track) & "|" & (player state as string) & "|" & extra & "|" & (player position as string) & "|" & (dur as string)
         end tell
         """
         DispatchQueue.global(qos: .utility).async {
@@ -225,6 +230,9 @@ final class MusicController: ObservableObject {
                 self.artist = parts.count > 1 ? parts[1] : ""
                 self.playing = parts.count > 2 && parts[2] == "playing"
                 self.artworkURL = parts.count > 3 ? URL(string: parts[3]) : nil
+                self.position = parts.count > 4 ? Double(parts[4].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0
+                self.duration = parts.count > 5 ? Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0 : 0
+                self.positionStamp = Date()
             }
         }
     }

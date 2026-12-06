@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // When an agent needs you, pop the island open on its card for a few seconds.
         ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
             guard let self else { return }
+            Haptics.alert()
             self.state.focusedActivity = activity.id
             self.state.setExpanded(true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {

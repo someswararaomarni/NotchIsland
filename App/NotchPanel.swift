@@ -17,6 +17,7 @@ final class IslandState: ObservableObject {
     func setExpanded(_ value: Bool) {
         guard value != expanded else { return }
         onExpandChange?(value)
+        if value { Haptics.bump() }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { expanded = value }
     }
 }
