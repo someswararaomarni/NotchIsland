@@ -6,10 +6,13 @@ import AppKit
 enum BrowserMedia {
     enum Site: String {
         case youtube = "YouTube", youtubeMusic = "YT Music", netflix = "Netflix"
+        case prime = "Prime Video", hotstar = "Hotstar", other = "Web"
         static func from(url: String) -> Site? {
             if url.contains("music.youtube.com") { return .youtubeMusic }
             if url.contains("youtube.com/watch") || url.contains("youtube.com/shorts") { return .youtube }
             if url.contains("netflix.com/watch") { return .netflix }
+            if url.contains("primevideo.com") || url.contains("amazon.com/gp/video") { return .prime }
+            if url.contains("hotstar.com") { return .hotstar }
             return nil
         }
     }
@@ -19,6 +22,8 @@ enum BrowserMedia {
         let bundle: String
         let isSafari: Bool
     }
+
+    static func isBrowser(_ bundle: String) -> Bool { browsers.contains { $0.bundle == bundle } }
 
     static let browsers: [Browser] = [
         Browser(name: "Google Chrome", bundle: "com.google.Chrome", isSafari: false),
@@ -89,19 +94,21 @@ enum BrowserMedia {
             case .youtube: js = "(document.querySelector('.ytp-next-button')||{click(){}}).click();"
             case .youtubeMusic: js = "(document.querySelector('.next-button')||{click(){}}).click();"
             case .netflix: js = "(document.querySelector('[data-uia=next-episode-seamless-button]')||{click(){}}).click();"
+            default: js = "(document.querySelector('[class*=next],[aria-label*=Next]')||{click(){}}).click();"
             }
         case .previous:
             switch s.site {
             case .youtube: js = "(document.querySelector('.ytp-prev-button')||{click(){history.back();}}).click();"
             case .youtubeMusic: js = "(document.querySelector('.previous-button')||{click(){}}).click();"
             case .netflix: js = video + "if(v){v.currentTime=0;}"
+            default: js = video + "if(v){v.currentTime=0;}"
             }
         case .back10: js = video + "if(v){v.currentTime=Math.max(0,v.currentTime-10);}"
         case .forward10: js = video + "if(v){v.currentTime=v.currentTime+10;}"
         case .skipAd:
             js = "(document.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern')||{click(){}}).click();"
         case .skipIntro:
-            js = "(document.querySelector('[data-uia=player-skip-intro],[data-uia=player-skip-recap]')||{click(){}}).click();"
+            js = "(document.querySelector('[data-uia=player-skip-intro],[data-uia=player-skip-recap],.atvwebplayersdk-skipelement-button,[aria-label*=Skip]')||{click(){}}).click();"
         }
         run(js, in: s.browser, matching: s.site)
     }
@@ -133,7 +140,7 @@ enum BrowserMedia {
           repeat with w in windows
             repeat with t in tabs of w
               set u to URL of t
-              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" then
+              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" then
                 set r to \(exec(b, stateJS))
                 if r is not missing value and r is not "" then set out to out & u & "\(sep)" & r & linefeed
               end if
@@ -161,6 +168,9 @@ enum BrowserMedia {
         case .youtube: match = "u contains \"youtube.com/watch\" or u contains \"youtube.com/shorts\""
         case .youtubeMusic: match = "u contains \"music.youtube.com\""
         case .netflix: match = "u contains \"netflix.com/watch\""
+        case .prime: match = "u contains \"primevideo.com\" or u contains \"amazon.com/gp/video\""
+        case .hotstar: match = "u contains \"hotstar.com\""
+        case .other: match = "false"
         }
         let script = """
         tell application "\(b.name)"

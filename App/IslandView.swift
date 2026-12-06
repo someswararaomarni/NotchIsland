@@ -93,11 +93,8 @@ struct TintedCard: ViewModifier {
         content.background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Color.white.opacity(fill))
-                .background(
-                    LinearGradient(colors: [tint.color.opacity(0.12), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
-                        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(tint.color.opacity(0.18), lineWidth: 1))
+                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
         )
     }
 }
@@ -196,39 +193,30 @@ struct IslandView: View {
                 ], startPoint: .top, endPoint: .bottom)
                 .opacity(state.expanded ? 1 : 0)
                 // Adaptive tint glow.
-                RadialGradient(colors: [tint.color.opacity(0.32), .clear], center: UnitPoint(x: 0.2, y: 0.35),
-                               startRadius: 0, endRadius: 360)
-                    .opacity(state.expanded ? 1 : 0)
-                RadialGradient(colors: [tint.color.opacity(0.16), .clear], center: UnitPoint(x: 0.95, y: 1.1),
-                               startRadius: 0, endRadius: 300)
+                RadialGradient(colors: [tint.color.opacity(0.16), .clear], center: UnitPoint(x: 0.5, y: 0.0),
+                               startRadius: 0, endRadius: 340)
                     .opacity(state.expanded ? 1 : 0)
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 26 : 12,
                                           bottomTrailingRadius: state.expanded ? 26 : 12,
                                           style: .continuous))
-        .overlay(
-            UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12, style: .continuous)
-                .strokeBorder(tint.color.opacity(!state.expanded && isActive ? (live.top?.needsInput == true ? 0.9 : 0.45) : 0),
-                              lineWidth: 1)
-                .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-        )
-        .overlay {
-            // Collapsed + active: tinted side glow inside the pill edges.
+        .overlay(alignment: .bottom) {
+            // Collapsed + active: a thin glowing light line along the bottom edge, centred.
             if !state.expanded && isActive {
-                HStack(spacing: 0) {
-                    LinearGradient(colors: [tint.color.opacity(0.42), .clear], startPoint: .leading, endPoint: .trailing)
-                    Color.clear.frame(width: geometry.notchWidth * 0.6)
-                    LinearGradient(colors: [.clear, tint.color.opacity(0.42)], startPoint: .leading, endPoint: .trailing)
-                }
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12, style: .continuous))
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
+                Capsule()
+                    .fill(LinearGradient(colors: [.clear, tint.color, .clear], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: size.width * 0.7, height: live.top?.needsInput == true ? 2.5 : 1.5)
+                    .shadow(color: tint.color.opacity(0.9), radius: 4)
+                    .opacity(breathe ? 1 : 0.55)
+                    .padding(.bottom, 0.5)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .shadow(color: state.expanded ? .black.opacity(0.5)
-                                      : tint.color.opacity(isActive ? (breathe ? 0.85 : 0.45) : 0),
-                radius: state.expanded ? 18 : (breathe ? 14 : 9), y: state.expanded ? 8 : 4)
+                                      : tint.color.opacity(isActive ? (breathe ? 0.45 : 0.22) : 0),
+                radius: state.expanded ? 18 : (breathe ? 12 : 8), y: state.expanded ? 8 : 5)
         .onAppear {
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { breathe = true }
         }
@@ -715,7 +703,10 @@ struct MusicTab: View {
                     .scaleEffect(music.playing ? 1 : 0.92)
                     .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack {
+                    HStack(spacing: 5) {
+                        if let icon = AppIcons.icon(for: music.sourceBundle) {
+                            Image(nsImage: icon).resizable().frame(width: 14, height: 14)
+                        }
                         Text(music.app.uppercased())
                             .font(.system(size: 9, weight: .bold)).kerning(1)
                             .foregroundStyle(Theme.secondary)
@@ -725,7 +716,7 @@ struct MusicTab: View {
                     Text(music.title.isEmpty ? "Not playing" : music.title)
                         .font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
                     Text(music.artist).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
-                    if music.isBrowser { BrowserExtras() }
+                    if music.isBrowser || music.system != nil { BrowserExtras() }
                     Spacer(minLength: 4)
                     SongProgress()
                     HStack(spacing: 22) {
@@ -832,7 +823,7 @@ struct BrowserExtras: View {
     @ObservedObject var music = MusicController.shared
     var body: some View {
         HStack(spacing: 5) {
-            if music.site != .netflix {
+            if music.site != .netflix || music.system != nil {
                 small("gobackward.10") { music.browserCommand(.back10) }
                 small("goforward.10") { music.browserCommand(.forward10) }
             }
@@ -840,13 +831,13 @@ struct BrowserExtras: View {
                 Button("Skip ad") { Haptics.tick(); music.browserCommand(.skipAd) }
                     .buttonStyle(PillButtonStyle(fill: Theme.orange, fg: .black, height: 22))
             }
-            if music.site == .netflix {
+            if music.site == .netflix || music.site == .prime || music.site == .hotstar {
                 Button("Skip intro") { Haptics.tick(); music.browserCommand(.skipIntro) }
                     .buttonStyle(PillButtonStyle(height: 22))
                 Button("Next episode") { Haptics.tick(); music.browserCommand(.next) }
                     .buttonStyle(PillButtonStyle(height: 22))
             }
-            Button { music.showSource() } label: { Label("Tab", systemImage: "arrow.up.forward.app") }
+            Button { music.showSource() } label: { Label(music.isBrowser ? "Tab" : "Open", systemImage: "arrow.up.forward.app") }
                 .buttonStyle(PillButtonStyle(height: 22))
         }
         .padding(.top, 3)

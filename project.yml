@@ -13,11 +13,30 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     ARCHS: "$(ARCHS_STANDARD)"          # arm64 + x86_64 (universal) in Release
 targets:
+  NowPlayingBridge:
+    type: library.dynamic
+    platform: macOS
+    sources:
+      - path: Bridge
+    settings:
+      base:
+        PRODUCT_NAME: NowPlayingBridge
+        EXECUTABLE_PREFIX: lib
+        CLANG_ENABLE_OBJC_ARC: YES
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: ["-framework", "Foundation", "-framework", "AppKit"]
   NotchIsland:
     type: application
     platform: macOS
     sources:
       - path: App
+    dependencies:
+      - target: NowPlayingBridge
+        embed: true
+        link: false          # loaded by /usr/bin/perl, not by the app
+        codeSign: true
     info:
       path: Resources/Info.plist
       properties:

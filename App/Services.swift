@@ -251,6 +251,8 @@ final class MusicController: ObservableObject {
     @Published var adShowing = false
     @Published var browserHint: String?      // set when a browser blocks JavaScript from Apple Events
     @Published private(set) var browser: BrowserMedia.State?
+    @Published private(set) var sourceBundle: String?   // app the media plays in (for its icon)
+    @Published private(set) var system: NowPlaying.Info?
     private var timer: Timer?
     private var busy = false
 
@@ -258,6 +260,11 @@ final class MusicController: ObservableObject {
     var site: BrowserMedia.Site? { browser?.site }
 
     private init() {
+        NowPlaying.shared.onChange = { [weak self] info in
+            self?.system = info
+            self?.refresh()
+        }
+        NowPlaying.shared.start()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
     }
@@ -282,7 +289,33 @@ final class MusicController: ObservableObject {
         guard !busy else { return }
         busy = true
         let targets = nativeTargets
+        let sys = system
         DispatchQueue.global(qos: .utility).async {
+            // 0. System Now Playing (any app or website) is the main source when the bridge works.
+            if let n = sys, !n.title.isEmpty {
+                var b: BrowserMedia.State?
+                if BrowserMedia.isBrowser(n.bundle) { b = BrowserMedia.poll() }   // site + extras (skip ad…)
+                let appName = b?.site.rawValue
+                    ?? NSRunningApplication(processIdentifier: n.pid)?.localizedName
+                    ?? "Now Playing"
+                let hint = BrowserMedia.blocked.first.map { BrowserMedia.enableHint(for: $0) }
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.app = appName
+                    self.title = n.title
+                    self.artist = n.artist.isEmpty ? n.album : n.artist
+                    self.playing = n.playing
+                    self.artworkURL = n.artwork ?? b?.artwork
+                    self.position = n.position
+                    self.duration = n.duration
+                    self.positionStamp = Date()
+                    self.browser = b
+                    self.adShowing = b?.adShowing ?? false
+                    self.sourceBundle = n.bundle
+                    self.browserHint = b == nil && BrowserMedia.isBrowser(n.bundle) ? hint : nil
+                }
+                return
+            }
             var snap = Snapshot()
             // 1. Native apps: a playing one wins.
             for t in targets {
@@ -309,6 +342,8 @@ final class MusicController: ObservableObject {
                 self.browser = snap.browser
                 self.adShowing = snap.browser?.adShowing ?? false
                 self.browserHint = hint
+                self.sourceBundle = snap.browser?.browser.bundle
+                    ?? (snap.app == "Spotify" ? "com.spotify.client" : snap.app == "Music" ? "com.apple.Music" : nil)
             }
         }
     }
@@ -333,6 +368,15 @@ final class MusicController: ObservableObject {
 
     /// "playpause", "next track", "previous track" for native apps; mapped for browser tabs.
     func command(_ cmd: String) {
+        if system != nil && !title.isEmpty {
+            let map: [String: NowPlaying.Command] = ["playpause": .toggle, "next track": .next, "previous track": .previous]
+            if let c = map[cmd] {
+                if c == .toggle { playing.toggle() }
+                NowPlaying.shared.send(c)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+                return
+            }
+        }
         if let b = browser {
             let map: [String: BrowserMedia.Command] = ["playpause": .toggle, "next track": .next, "previous track": .previous]
             if let c = map[cmd] { browserCommand(c, b) }
@@ -346,7 +390,15 @@ final class MusicController: ObservableObject {
         }
     }
 
+    func seek(by delta: Double) {
+        let target = position + (playing ? Date().timeIntervalSince(positionStamp) : 0) + delta
+        NowPlaying.shared.seek(to: min(max(0, target), duration))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+    }
+
     func browserCommand(_ c: BrowserMedia.Command, _ b: BrowserMedia.State? = nil) {
+        // ±10 s works for any source through the system when the bridge is active.
+        if system != nil, c == .back10 || c == .forward10 { seek(by: c == .back10 ? -10 : 10); return }
         guard let b = b ?? browser else { return }
         if c == .toggle { playing.toggle() }   // feel instant
         DispatchQueue.global(qos: .userInitiated).async {
@@ -357,6 +409,9 @@ final class MusicController: ObservableObject {
 
     func showSource() {
         if let b = browser { BrowserMedia.show(b); return }
+        if let bundle = sourceBundle {
+            NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.activate(); return
+        }
         let bundle = app == "Spotify" ? "com.spotify.client" : "com.apple.Music"
         NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.activate()
     }
