@@ -1,3 +1,4 @@
+import CoreGraphics
 import AppKit
 import SwiftUI
 import Network
@@ -331,6 +332,14 @@ final class LocalServer {
             let id = json["id"] as? String ?? ""
             let a: ActivityCenter.PermissionAnswer = (json["a"] as? String) == "deny" ? .deny : (json["a"] as? String) == "terminal" ? .terminal : .allow
             DispatchQueue.main.async { ActivityCenter.shared.answer(id, a) }
+            return false
+        }
+        // Debug only: drive display controls the same way the buttons do.
+        if path == "/debug/display", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+            DispatchQueue.main.async {
+                let d = DisplayController.shared
+                if let step = json["step"] as? Double { d.step(CGMainDisplayID(), by: step) }
+            }
             return false
         }
         if path == "/hook/claude-permission" {

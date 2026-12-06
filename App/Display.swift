@@ -86,13 +86,32 @@ final class DisplayController: ObservableObject {
 
     func setDarkMode(_ on: Bool) {
         darkMode = on
-        let src = "tell application \"System Events\" to tell appearance preferences to set dark mode to \(on)"
-        DispatchQueue.global().async { _ = MusicController.run(src) }
+        // Direct, no permission needed (SkyLight); fall back to System Events (asks for Automation once).
+        typealias SetTheme = @convention(c) (Bool) -> Void
+        let sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW)
+        if let sym = dlsym(sky, "SLSSetAppearanceThemeLegacy") {
+            unsafeBitCast(sym, to: SetTheme.self)(on)
+        } else {
+            let src = "tell application \"System Events\" to tell appearance preferences to set dark mode to \(on)"
+            DispatchQueue.global().async { _ = MusicController.run(src) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.refreshAppearance() }
     }
 
     func setNightShift(_ on: Bool) {
         nightShift = on
         NightShift.setEnabled(on)
+
+    }
+
+    private func refreshAppearance() {
+        darkMode = UserDefaults(suiteName: ".GlobalPreferences")?.string(forKey: "AppleInterfaceStyle") == "Dark"
+            || NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    func step(_ id: CGDirectDisplayID, by delta: Double) {
+        setBrightness((brightness[id] ?? 0.5) + delta, for: id)
+        Haptics.tick()
     }
 }
 

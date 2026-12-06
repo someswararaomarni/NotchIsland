@@ -20,8 +20,16 @@ struct DisplaySection: View {
                             Text("\(Int((d.brightness[s.id] ?? 0) * 100))%").font(.system(size: 10).monospacedDigit())
                                 .foregroundStyle(Theme.secondary)
                         }
-                        BrightnessBar(value: Binding(get: { d.brightness[s.id] ?? 0.5 },
-                                                     set: { d.setBrightness($0, for: s.id) }))
+                        HStack(spacing: 6) {
+                            Button { d.step(s.id, by: -0.1) } label: { Image(systemName: "sun.min.fill") }
+                                .buttonStyle(IconCircleStyle(size: 22))
+                                .accessibilityLabel("Dimmer")
+                            BrightnessBar(value: Binding(get: { d.brightness[s.id] ?? 0.5 },
+                                                         set: { d.setBrightness($0, for: s.id) }))
+                            Button { d.step(s.id, by: 0.1) } label: { Image(systemName: "sun.max.fill") }
+                                .buttonStyle(IconCircleStyle(size: 22))
+                                .accessibilityLabel("Brighter")
+                        }
                     }
                 }
             }
@@ -50,11 +58,12 @@ struct BrightnessBar: View {
                     .frame(width: max(10, g.size.width * value))
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            // High priority so dragging the slider doesn't swipe the page instead.
+            .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { v in
                 value = min(max(v.location.x / g.size.width, 0), 1)
             })
         }
-        .frame(height: 10)
+        .frame(height: 12)
     }
 }
 
