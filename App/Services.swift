@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import IOKit.pwr_mgt
 import UniformTypeIdentifiers
 
@@ -151,6 +152,7 @@ final class VaultStore: ObservableObject {
 final class KeepAwake: ObservableObject {
     static let shared = KeepAwake()
     @Published private(set) var until: Date?     // nil = off; .distantFuture = indefinitely
+    @Published private(set) var selectedMinutes: Int? = nil   // which option is active (-1 = until off)
     private var assertion: IOPMAssertionID = 0
     private var timer: Timer?
 
@@ -158,6 +160,7 @@ final class KeepAwake: ObservableObject {
 
     func enable(minutes: Int?) {
         disable()
+        selectedMinutes = minutes ?? -1
         let ok = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                              IOPMAssertionLevel(kIOPMAssertionLevelOn),
                                              "NotchIsland keep awake" as CFString, &assertion)
@@ -176,6 +179,60 @@ final class KeepAwake: ObservableObject {
         timer?.invalidate(); timer = nil
         if assertion != 0 { IOPMAssertionRelease(assertion); assertion = 0 }
         until = nil
+        selectedMinutes = nil
+    }
+}
+
+// MARK: - Preferred music source
+
+enum MusicSource: String, CaseIterable, Identifiable {
+    case appleMusic, spotify, youtubeMusic, youtube
+    var id: String { rawValue }
+    var name: String {
+        switch self {
+        case .appleMusic: return "Apple Music"
+        case .spotify: return "Spotify"
+        case .youtubeMusic: return "YT Music"
+        case .youtube: return "YouTube"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .appleMusic: return "music.note"
+        case .spotify: return "dot.radiowaves.left.and.right"
+        case .youtubeMusic: return "play.circle.fill"
+        case .youtube: return "play.rectangle.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .appleMusic: return Color(red: 0.98, green: 0.24, blue: 0.35)
+        case .spotify: return Color(red: 0.12, green: 0.84, blue: 0.38)
+        case .youtubeMusic, .youtube: return Color(red: 1, green: 0.1, blue: 0.1)
+        }
+    }
+
+    static var preferred: MusicSource? {
+        get { UserDefaults.standard.string(forKey: "musicSource").flatMap(MusicSource.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: "musicSource") }
+    }
+
+    /// Native apps open directly; YouTube options open in the default browser.
+    func open() {
+        switch self {
+        case .appleMusic: Self.openApp("com.apple.Music", fallback: "https://music.apple.com")
+        case .spotify: Self.openApp("com.spotify.client", fallback: "https://open.spotify.com")
+        case .youtubeMusic: NSWorkspace.shared.open(URL(string: "https://music.youtube.com")!)
+        case .youtube: NSWorkspace.shared.open(URL(string: "https://www.youtube.com")!)
+        }
+    }
+
+    private static func openApp(_ bundle: String, fallback: String) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        } else {
+            NSWorkspace.shared.open(URL(string: fallback)!)
+        }
     }
 }
 

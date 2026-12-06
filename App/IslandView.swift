@@ -199,6 +199,8 @@ struct IslandView: View {
             if inside {
                 state.setExpanded(true)
             } else {
+                // Debug: NI_PIN=1 keeps the island open (for screenshots).
+                guard ProcessInfo.processInfo.environment["NI_PIN"] == nil else { return }
                 let work = DispatchWorkItem { state.setExpanded(false) }
                 collapseWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
@@ -605,20 +607,28 @@ struct Artwork: View {
 
 struct MusicTab: View {
     @ObservedObject var music = MusicController.shared
+    @State private var source = MusicSource.preferred
 
     var body: some View {
-        if music.app.isEmpty {
+        if music.app.isEmpty || music.title.isEmpty {
             HStack(spacing: 16) {
                 Artwork(url: nil, size: 96, radius: 18)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Nothing playing").font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text("Start a song in Music or Spotify.").font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                    HStack {
-                        Button("Open Music") { open("com.apple.Music") }.buttonStyle(PillButtonStyle())
-                        Button("Open Spotify") { open("com.spotify.client") }.buttonStyle(PillButtonStyle())
+                    Text(source == nil ? "Choose where you listen:" : "Open \(source!.name), or pick another:")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    HStack(spacing: 6) {
+                        ForEach(MusicSource.allCases) { src in
+                            SelectPill(title: src.name, icon: src.icon, selected: source == src, tint: src.tint) {
+                                Haptics.tick()
+                                source = src
+                                MusicSource.preferred = src
+                                src.open()
+                            }
+                        }
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
             .frame(maxHeight: .infinity)
         } else {
@@ -922,10 +932,11 @@ struct ControlsTab: View {
                 Spacer()
             }
             HStack(spacing: 6) {
-                Button("Off") { awake.disable() }
-                    .buttonStyle(PillButtonStyle(fill: awake.isOn ? Theme.card : Theme.cardHi))
+                SelectPill(title: "Off", selected: !awake.isOn, tint: .white) { Haptics.tick(); awake.disable() }
                 ForEach(options, id: \.0) { opt in
-                    Button(opt.0) { awake.enable(minutes: opt.1) }.buttonStyle(PillButtonStyle())
+                    SelectPill(title: opt.0, selected: awake.selectedMinutes == (opt.1 ?? -1), tint: Theme.orange) {
+                        Haptics.tick(); awake.enable(minutes: opt.1)
+                    }
                 }
             }
             Divider().overlay(Color.white.opacity(0.1))
@@ -975,14 +986,57 @@ struct ClaudeSetupRow: View {
 struct HapticsRow: View {
     @State private var on = Haptics.enabled
     var body: some View {
-        Toggle(isOn: $on) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Haptics").font(.system(size: 13, weight: .bold))
                 Text("Trackpad taps when cards snap, the island opens or an agent needs you")
                     .font(.system(size: 11)).foregroundStyle(Theme.secondary)
             }
+            Spacer()
+            GlassSwitch(isOn: $on)
         }
-        .toggleStyle(.switch).tint(Theme.green)
         .onChange(of: on) { _, v in Haptics.enabled = v; if v { Haptics.bump() } }
+    }
+}
+
+/// High-contrast switch that reads clearly on frosted glass.
+struct GlassSwitch: View {
+    @Binding var isOn: Bool
+    var tint: Color = Theme.green
+    var body: some View {
+        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isOn.toggle() } } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule().fill(isOn ? tint : Color.black.opacity(0.45))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(isOn ? 0 : 0.2)))
+                Circle().fill(.white).padding(3).shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+            }
+            .frame(width: 46, height: 28)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isOn ? "On" : "Off")
+    }
+}
+
+/// Option pill with an obvious selected state (filled tint + dark text).
+struct SelectPill: View {
+    let title: String
+    var icon: String? = nil
+    let selected: Bool
+    var tint: Color = Theme.accent
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon) }
+                Text(title)
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(Capsule().fill(selected ? tint : Color.black.opacity(0.35)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.14)))
+            .foregroundStyle(selected ? .black : .white)
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selected)
+        }
+        .buttonStyle(PressableStyle())
     }
 }
