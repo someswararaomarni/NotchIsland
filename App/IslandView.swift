@@ -44,6 +44,21 @@ struct IconCircleStyle: ButtonStyle {
     }
 }
 
+/// Clear, bright secondary button (not greyed out): lighter fill, white content, fine outline.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.24 : 0.14)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .contentShape(Capsule())
+    }
+}
+
 /// Springy press feedback for plain buttons.
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -78,6 +93,19 @@ enum Motion {
 // MARK: - Glass
 
 extension View {
+    /// A full-page card inside the open island: rounded, softly outlined, concentric with the island corners.
+    func pageCard() -> some View {
+        self.padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color.white.opacity(0.045))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.06)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1))
+            )
+    }
+
     /// Frosted card: translucent fill + hairline border (Apple-native style).
     func glass(_ radius: CGFloat = 16, fill: Double = 0.05) -> some View {
         modifier(TintedCard(radius: radius, fill: fill))
@@ -168,8 +196,8 @@ struct IslandView: View {
             if state.expanded {
                 ExpandedView(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight)
                     .padding(.top, 0)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
                         removal: .opacity.animation(.easeOut(duration: 0.12))))
@@ -438,12 +466,12 @@ struct ExpandedView: View {
             switch p {
             case .activity(let id):
                 if let a = live.activities.first(where: { $0.id == id }) {
-                    ActivityCard(activity: a) {}
+                    ActivityCard(activity: a) {}.pageCard()
                 } else { Color.clear }
-            case .music: MusicTab().padding(.horizontal, 8).padding(.vertical, 4)
-            case .screenshots: ScreenshotsTab().padding(.horizontal, 8).padding(.vertical, 4)
-            case .vault: VaultTab().padding(.horizontal, 8).padding(.vertical, 4)
-            case .controls: ControlsTab()
+            case .music: MusicTab().pageCard()
+            case .screenshots: ScreenshotsTab().pageCard()
+            case .vault: VaultTab().pageCard()
+            case .controls: ControlsTab().pageCard()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -611,7 +639,6 @@ struct ActivityCard: View {
                 }
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -820,19 +847,24 @@ struct BrowserExtras: View {
             }
             if music.site == .netflix || music.site == .prime || music.site == .hotstar {
                 Button("Skip intro") { Haptics.tick(); music.browserCommand(.skipIntro) }
-                    .buttonStyle(PillButtonStyle(height: 22))
+                    .buttonStyle(SecondaryButtonStyle())
                 Button("Next episode") { Haptics.tick(); music.browserCommand(.next) }
-                    .buttonStyle(PillButtonStyle(height: 22))
+                    .buttonStyle(SecondaryButtonStyle())
             }
-            Button { music.showSource() } label: { Label(music.isBrowser ? "Tab" : "Open", systemImage: "arrow.up.forward.app") }
-                .buttonStyle(PillButtonStyle(height: 22))
+            Button { music.showSource() } label: {
+                Label(music.isBrowser ? "Tab" : "Open", systemImage: "arrow.up.forward.app")
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(SecondaryButtonStyle())
         }
         .padding(.top, 3)
     }
 
     private func small(_ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button { Haptics.tick(); action() } label: { Image(systemName: icon) }
-            .buttonStyle(PillButtonStyle(height: 22))
+        Button { Haptics.tick(); action() } label: {
+            Image(systemName: icon).font(.system(size: 12, weight: .bold)).frame(width: 20)
+        }
+        .buttonStyle(SecondaryButtonStyle())
     }
 }
 
@@ -1103,7 +1135,6 @@ struct ControlsTab: View {
             ClaudeSetupRow()
         }
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
     }
 
     private var status: String {
