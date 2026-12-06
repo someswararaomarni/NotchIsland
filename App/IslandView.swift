@@ -741,11 +741,16 @@ struct MusicTab: View {
             }
             .frame(maxHeight: .infinity)
         } else {
-            HStack(spacing: 16) {
-                Artwork(url: music.artworkURL, size: 108, radius: 18, site: music.site)
-                    .shadow(color: .black.opacity(0.5), radius: 12, y: 6)
-                    .scaleEffect(music.playing ? 1 : 0.92)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
+            HStack(alignment: .top, spacing: 16) {
+                // Artwork fills the card height so its top and bottom line up with the text column.
+                GeometryReader { g in
+                    Artwork(url: music.artworkURL, size: g.size.height, radius: 16, site: music.site)
+                        .shadow(color: .black.opacity(0.5), radius: 10, y: 5)
+                        .scaleEffect(music.playing ? 1 : 0.94)
+                        .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         if let icon = AppIcons.icon(for: music.sourceBundle) {
@@ -871,8 +876,11 @@ struct BrowserExtras: View {
             if music.site == .netflix || music.site == .prime || music.site == .hotstar {
                 Button("Skip intro") { Haptics.tick(); music.browserCommand(.skipIntro) }
                     .buttonStyle(SecondaryButtonStyle())
-                Button("Next episode") { Haptics.tick(); music.browserCommand(.next) }
-                    .buttonStyle(SecondaryButtonStyle())
+                // Only for TV episodes (subtitle like "S1:E4 · …" or "E4 · …"), not movies.
+                if music.artist.range(of: #"^(S\d+:)?E\d+"#, options: .regularExpression) != nil {
+                    Button("Next episode") { Haptics.tick(); music.browserCommand(.next) }
+                        .buttonStyle(SecondaryButtonStyle())
+                }
             }
             Button { music.showSource() } label: {
                 Label(music.isBrowser ? "Tab" : "Open", systemImage: "arrow.up.forward.app")
