@@ -131,8 +131,8 @@ struct IslandView: View {
             if state.expanded {
                 RadialGradient(colors: [glow.opacity(0.35), .clear], center: .top, startRadius: 0, endRadius: 320)
                     .allowsHitTesting(false)
-                ExpandedView()
-                    .padding(.top, geometry.notchHeight + 2)
+                ExpandedView(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight)
+                    .padding(.top, 0)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -277,6 +277,8 @@ enum Page: Hashable {
 }
 
 struct ExpandedView: View {
+    var notchWidth: CGFloat = 200
+    var notchHeight: CGFloat = 32
     @EnvironmentObject var state: IslandState
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject var music = MusicController.shared
@@ -295,7 +297,8 @@ struct ExpandedView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ChipRow(pages: pages, selection: $page)
+            ChipRow(pages: pages, selection: $page, notchWidth: notchWidth)
+                .frame(height: notchHeight)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(pages, id: \.self) { p in
@@ -368,37 +371,59 @@ struct PageDots: View {
 struct ChipRow: View {
     let pages: [Page]
     @Binding var selection: Page?
+    var notchWidth: CGFloat
     @ObservedObject var live = ActivityCenter.shared
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(live.sorted) { a in
-                        chip(.activity(a.id)) {
-                            HStack(spacing: 7) {
-                                ActivityGlyph(activity: a, size: 22)
-                                Text(a.needsInput ? "\(a.title) needs you" : a.title).lineLimit(1)
-                                if a.needsInput {
-                                    Circle().fill(Theme.red).frame(width: 6, height: 6).shadow(color: Theme.red, radius: 3)
+        HStack(spacing: 0) {
+            // Left of the notch: running activities, or the current card's name.
+            Group {
+                if live.activities.isEmpty {
+                    Text(selection.map { title($0) } ?? "")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.2), value: selection)
+                        .padding(.leading, 6)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(live.sorted) { a in
+                                chip(.activity(a.id)) {
+                                    HStack(spacing: 6) {
+                                        ActivityGlyph(activity: a, size: 20)
+                                        Text(a.needsInput ? "Needs you" : a.title).lineLimit(1)
+                                        if a.needsInput {
+                                            Circle().fill(Theme.red).frame(width: 6, height: 6)
+                                                .shadow(color: Theme.red, radius: 3)
+                                        }
+                                    }
+                                    .padding(.leading, 3).padding(.trailing, 10)
                                 }
+                                .overlay(Capsule().strokeBorder(a.needsInput ? Theme.red.opacity(0.6) : .clear))
                             }
-                            .padding(.leading, 4).padding(.trailing, 11)
                         }
-                        .overlay(Capsule().strokeBorder(a.needsInput ? Theme.red.opacity(0.6) : .clear))
                     }
                 }
             }
-            if !live.activities.isEmpty {
-                Rectangle().fill(Color.white.opacity(0.15)).frame(width: 1, height: 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer().frame(width: notchWidth + 16)
+
+            // Right of the notch: the four tools.
+            HStack(spacing: 5) {
+                ForEach(Page.tools, id: \.self) { p in
+                    chip(p) { Image(systemName: p.icon).font(.system(size: 12, weight: .semibold)).frame(width: 30) }
+                        .help(p.name)
+                }
             }
-            ForEach(Page.tools, id: \.self) { p in
-                chip(p) { Image(systemName: p.icon).frame(width: 30) }
-                    .help(p.name)
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(height: 30)
+    }
+
+    private func title(_ p: Page) -> String {
+        if case .activity(let id) = p { return live.activities.first { $0.id == id }?.title ?? "" }
+        return p.name
     }
 
     private func chip<L: View>(_ p: Page, @ViewBuilder label: () -> L) -> some View {
@@ -408,7 +433,7 @@ struct ChipRow: View {
             label()
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(selection == p ? .white : Theme.secondary)
-                .frame(height: 30)
+                .frame(height: 26)
                 .background(Capsule().fill(Color.white.opacity(0.06)))
                 .background {
                     if selection == p {
@@ -711,8 +736,8 @@ struct ShotThumb: View {
 
     var body: some View {
         AsyncThumb(url: url)
-            .frame(width: 136, height: 96)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(width: 112, height: 72)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(alignment: .bottom) {
                 if hover {
                     HStack(spacing: 4) {
