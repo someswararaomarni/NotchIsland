@@ -18,7 +18,7 @@ final class IslandState: ObservableObject {
         guard value != expanded else { return }
         onExpandChange?(value)
         if value { Haptics.bump() }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { expanded = value }
+        withAnimation(Motion.morph) { expanded = value }
     }
 }
 
@@ -76,7 +76,7 @@ final class NotchPanel: NSPanel {
         if expanded {
             setFrame(frame, display: true)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
                 guard let self, !self.state.expanded else { return }
                 self.setFrame(frame, display: true)
             }

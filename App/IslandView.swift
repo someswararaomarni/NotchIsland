@@ -53,11 +53,33 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
+/// Real macOS behind-window blur (frosted glass).
+struct FrostedBackground: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .hudWindow
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) { v.material = material }
+}
+
+enum Motion {
+    /// Island morph: soft, slightly bouncy (iPhone Dynamic Island feel).
+    static let morph = Animation.spring(response: 0.5, dampingFraction: 0.78, blendDuration: 0.1)
+    /// Content inside the island.
+    static let content = Animation.spring(response: 0.42, dampingFraction: 0.86)
+    static func stagger(_ i: Int) -> Animation { content.delay(0.06 + Double(i) * 0.05) }
+}
+
 // MARK: - Glass
 
 extension View {
     /// Frosted card: translucent fill + hairline border (Apple-native style).
-    func glass(_ radius: CGFloat = 16, fill: Double = 0.07) -> some View {
+    func glass(_ radius: CGFloat = 16, fill: Double = 0.08) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Color.white.opacity(fill))
@@ -135,15 +157,32 @@ struct IslandView: View {
                     .padding(.top, 0)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 12)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
+                        removal: .opacity.animation(.easeOut(duration: 0.12))))
             } else {
                 CompactView(notchWidth: geometry.notchWidth)
                     .frame(height: geometry.notchHeight)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.15)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.08))))
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
-        .background(Color.black)
+        .background {
+            ZStack {
+                Color.black
+                FrostedBackground()
+                    .opacity(state.expanded ? 1 : 0)
+                // Solid black under the hardware notch, fading into the frost.
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: geometry.notchHeight / max(size.height, 1)),
+                    .init(color: .black.opacity(0.45), location: min(1, (geometry.notchHeight + 40) / max(size.height, 1))),
+                    .init(color: .black.opacity(0.35), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .opacity(state.expanded ? 1 : 0)
+            }
+        }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 26 : 12,
                                           bottomTrailingRadius: state.expanded ? 26 : 12,
                                           style: .continuous))
@@ -154,7 +193,7 @@ struct IslandView: View {
         .shadow(color: state.expanded ? .black.opacity(0.5) : glow.opacity(live.top?.needsInput == true ? 0.6 : 0),
                 radius: 18, y: 8)
         .foregroundStyle(.white)
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: size)
+        .animation(Motion.morph, value: size)
         .onHover { inside in
             collapseWork?.cancel()
             if inside {
@@ -299,6 +338,9 @@ struct ExpandedView: View {
         VStack(spacing: 8) {
             ChipRow(pages: pages, selection: $page, notchWidth: notchWidth)
                 .frame(height: notchHeight)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : -6)
+                .animation(Motion.stagger(0), value: appeared)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(pages, id: \.self) { p in
@@ -306,9 +348,10 @@ struct ExpandedView: View {
                             .padding(.horizontal, 1)
                             .containerRelativeFrame(.horizontal)
                             .scrollTransition(.interactive, axis: .horizontal) { view, phase in
-                                view.scaleEffect(1 - abs(phase.value) * 0.08)
-                                    .opacity(1 - abs(phase.value) * 0.55)
-                                    .blur(radius: abs(phase.value) * 3)
+                                view.scaleEffect(1 - abs(phase.value) * 0.1)
+                                    .opacity(1 - abs(phase.value) * 0.6)
+                                    .blur(radius: abs(phase.value) * 4)
+                                    .rotation3DEffect(.degrees(phase.value * -8), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
                             }
                             .id(p)
                     }
@@ -317,13 +360,20 @@ struct ExpandedView: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $page)
-            .overlay(alignment: .bottom) { PageDots(pages: pages, current: page).offset(y: 7) }
+            .overlay(alignment: .bottom) {
+                PageDots(pages: pages, current: page).offset(y: 7)
+                    .opacity(appeared ? 1 : 0)
+                    .animation(Motion.stagger(2), value: appeared)
+            }
+            .opacity(appeared ? 1 : 0)
+            .blur(radius: appeared ? 0 : 10)
+            .scaleEffect(appeared ? 1 : 0.94, anchor: .top)
+            .offset(y: appeared ? 0 : -10)
+            .animation(Motion.stagger(1), value: appeared)
         }
-        .blur(radius: appeared ? 0 : 8)
-        .opacity(appeared ? 1 : 0)
         .onAppear {
             page = bestPage
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.85).delay(0.05)) { appeared = true }
+            appeared = true
         }
         .onChange(of: page) { old, new in
             if old != nil, new != nil, old != new { Haptics.tick() }
