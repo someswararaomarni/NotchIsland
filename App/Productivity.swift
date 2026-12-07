@@ -89,6 +89,42 @@ final class CalendarStore: ObservableObject {
         }
     }
 
+    // MARK: Done / delete (deletions sync to Google/iCloud through macOS)
+
+    @Published private(set) var doneEvents: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "doneEvents") ?? [])
+    @Published var lastError: String?
+
+    private static func key(_ e: EKEvent) -> String { (e.eventIdentifier ?? "") + "@" + String(e.startDate.timeIntervalSince1970) }
+    func isDone(_ e: EKEvent) -> Bool { doneEvents.contains(Self.key(e)) }
+
+    /// Hides the event from the island (it stays in the calendar).
+    func markDone(_ e: EKEvent) {
+        doneEvents.insert(Self.key(e))
+        UserDefaults.standard.set(Array(doneEvents.suffix(500)), forKey: "doneEvents")
+        Haptics.tick()
+    }
+    func undoDone(_ e: EKEvent) {
+        doneEvents.remove(Self.key(e))
+        UserDefaults.standard.set(Array(doneEvents), forKey: "doneEvents")
+    }
+
+    func delete(_ e: EKEvent, futureToo: Bool) {
+        do {
+            try store.remove(e, span: futureToo ? .futureEvents : .thisEvent, commit: true)
+            lastMessage = "Deleted: \(e.title ?? "event")"
+            Haptics.tick()
+            reload()
+        } catch { lastMessage = "Couldn't delete: \(error.localizedDescription)" }
+    }
+
+    func delete(_ r: EKReminder) {
+        do {
+            try store.remove(r, commit: true)
+            Haptics.tick()
+            reload()
+        } catch { lastMessage = "Couldn't delete: \(error.localizedDescription)" }
+    }
+
     func complete(_ r: EKReminder) {
         r.isCompleted = true
         try? store.save(r, commit: true)

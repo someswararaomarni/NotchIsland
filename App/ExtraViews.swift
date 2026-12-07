@@ -107,6 +107,8 @@ struct PomodoroButtons: View {
 struct CalendarTab: View {
     @ObservedObject var cal = CalendarStore.shared
     @State private var text = ""
+    @State private var showDone = false
+    @State private var confirmReminder: String?
 
     var body: some View {
         content.onAppear { cal.syncNow(); cal.reload() }   // fresh data whenever the page opens
@@ -159,7 +161,12 @@ struct CalendarTab: View {
                             if cal.events.isEmpty {
                                 Text("Nothing in the next 7 days").font(.system(size: 11)).foregroundStyle(Theme.secondary)
                             }
-                            ForEach(cal.events, id: \.eventIdentifier) { e in EventRow(event: e) }
+                            ForEach(cal.events.filter { showDone || !cal.isDone($0) }, id: \.eventIdentifier) { e in EventRow(event: e) }
+                            let doneCount = cal.events.filter { cal.isDone($0) }.count
+                            if doneCount > 0 {
+                                Button(showDone ? "Hide done" : "Show \(doneCount) done") { withAnimation(Motion.content) { showDone.toggle() } }
+                                    .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+                            }
                         }
                     }
                 }
@@ -172,15 +179,28 @@ struct CalendarTab: View {
                                 Text("All done").font(.system(size: 11)).foregroundStyle(Theme.secondary)
                             }
                             ForEach(cal.reminders, id: \.calendarItemIdentifier) { r in
-                                Button { withAnimation(Motion.content) { cal.complete(r) } } label: {
-                                    HStack(alignment: .top, spacing: 6) {
-                                        Image(systemName: "circle").font(.system(size: 11))
-                                            .foregroundStyle(Color(cgColor: r.calendar.cgColor))
-                                        Text(r.title ?? "").font(.system(size: 11)).lineLimit(2)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack(alignment: .top, spacing: 6) {
+                                    Button { withAnimation(Motion.content) { cal.complete(r) } } label: {
+                                        HStack(alignment: .top, spacing: 6) {
+                                            Image(systemName: "circle").font(.system(size: 11))
+                                                .foregroundStyle(Color(cgColor: r.calendar.cgColor))
+                                            Text(r.title ?? "").font(.system(size: 11)).lineLimit(2)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Mark as completed")
+                                    if confirmReminder == r.calendarItemIdentifier {
+                                        Button("Delete?") { withAnimation(Motion.content) { cal.delete(r); confirmReminder = nil } }
+                                            .buttonStyle(.plain).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.red)
+                                    } else {
+                                        Button { confirmReminder = r.calendarItemIdentifier } label: {
+                                            Image(systemName: "trash").font(.system(size: 9))
+                                        }
+                                        .buttonStyle(.plain).foregroundStyle(Theme.secondary)
+                                        .help("Delete reminder")
                                     }
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -223,20 +243,52 @@ extension CalendarTab {
 
 struct EventRow: View {
     let event: EKEvent
+    @ObservedObject var cal = CalendarStore.shared
+    @State private var hover = false
+    @State private var confirming = false
+
     var body: some View {
+        let done = cal.isDone(event)
         HStack(spacing: 8) {
             Capsule().fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title ?? "").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    .strikethrough(done, color: Theme.secondary)
                 Text(when).font(.system(size: 10)).foregroundStyle(Theme.secondary)
             }
+            .opacity(done ? 0.5 : 1)
             Spacer(minLength: 4)
-            if let link = CalendarStore.joinURL(event) {
-                Button("Join") { NSWorkspace.shared.open(link) }
-                    .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 22))
+            if confirming {
+                if event.hasRecurrenceRules {
+                    Button("This event") { withAnimation(Motion.content) { cal.delete(event, futureToo: false) } }
+                        .buttonStyle(PillButtonStyle(fill: Theme.red, fg: .white, height: 22))
+                    Button("All future") { withAnimation(Motion.content) { cal.delete(event, futureToo: true) } }
+                        .buttonStyle(PillButtonStyle(fill: Theme.red.opacity(0.7), fg: .white, height: 22))
+                } else {
+                    Button("Delete?") { withAnimation(Motion.content) { cal.delete(event, futureToo: false) } }
+                        .buttonStyle(PillButtonStyle(fill: Theme.red, fg: .white, height: 22))
+                }
+                Button("Cancel") { confirming = false }.buttonStyle(SecondaryButtonStyle())
+            } else {
+                if let link = CalendarStore.joinURL(event), !done {
+                    Button("Join") { NSWorkspace.shared.open(link) }
+                        .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 22))
+                }
+                if hover {
+                    Button { withAnimation(Motion.content) { done ? cal.undoDone(event) : cal.markDone(event) } } label: {
+                        Image(systemName: done ? "arrow.uturn.backward" : "checkmark").font(.system(size: 9, weight: .bold))
+                    }
+                    .buttonStyle(IconCircleStyle(size: 22))
+                    .help(done ? "Show again" : "Done (hide from the island; stays in your calendar)")
+                    Button { confirming = true } label: { Image(systemName: "trash").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(IconCircleStyle(size: 22))
+                        .help("Delete from your calendar")
+                }
             }
         }
         .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onHover { hover = $0; if !$0 { confirming = false } }
     }
 
     private var when: String {
