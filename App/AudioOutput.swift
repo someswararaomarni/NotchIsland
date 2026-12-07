@@ -66,11 +66,11 @@ final class AudioOutputs: ObservableObject {
         let currentName = devices.first { $0.id == current }?.name ?? "this Mac"
         var a = LiveActivity(id: Self.suggestPrefix + String(d.id), kind: .custom,
                              title: "Play sound on \(d.name)?",
-                             subtitle: "Monitor connected · now playing on \(currentName)",
-                             icon: "speaker.wave.2.fill", color: Theme.accent)
+                             subtitle: "Monitor connected. Sound is playing on \(currentName).",
+                             icon: "hifispeaker.and.homepod.fill", color: Theme.accent)
         a.needsInput = true          // pops the island open
         ActivityCenter.shared.upsert(a)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { ActivityCenter.shared.remove(a.id) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { ActivityCenter.shared.remove(a.id) }
     }
 
     /// Called by the Switch button on the suggestion.

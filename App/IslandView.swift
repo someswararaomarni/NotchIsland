@@ -280,8 +280,9 @@ struct CompactView: View {
             HStack(spacing: 6) {
                 if let a = acts.first {
                     ActivityGlyph(activity: a, size: 20)
-                    Text(a.needsInput ? "Needs you" : shortStatus(a))
-                        .foregroundStyle(a.needsInput ? Theme.orange : a.color)
+                    Text(a.needsInput ? (a.kind == .agent ? "Needs you" : (a.id.hasPrefix(AudioOutputs.suggestPrefix) ? "Switch sound?" : String(a.title.prefix(16))))
+                                      : shortStatus(a))
+                        .foregroundStyle(a.needsInput && a.kind == .agent ? Theme.orange : a.color)
                         .lineLimit(1)
                 } else if music.playing {
                     Artwork(url: music.artworkURL, size: 22, radius: 6, site: music.site)
@@ -323,7 +324,9 @@ struct ActivityGlyph: View {
     let activity: LiveActivity
     var size: CGFloat
     var body: some View {
-        ProgressRing(progress: activity.finished ? 1 : activity.progress, color: activity.color,
+        // Spin only for running work (agents, recording); simple prompts get a still ring.
+        let spins = activity.kind == .agent || activity.id == ScreenRecorder.activityID
+        ProgressRing(progress: activity.finished ? 1 : (activity.progress ?? (spins ? nil : 0)), color: activity.color,
                      size: size, line: max(2, size / 9)) {
             if !activity.finished, let icon = AppIcons.icon(for: activity.appBundleID) {
                 Image(nsImage: icon).resizable().interpolation(.high)
@@ -582,7 +585,8 @@ struct ChipRow: View {
                                 chip(.activity(a.id)) {
                                     HStack(spacing: 6) {
                                         ActivityGlyph(activity: a, size: 20)
-                                        Text(a.needsInput ? "Needs you" : a.title).lineLimit(1)
+                                        Text(a.needsInput && a.kind == .agent ? "Needs you"
+                                             : a.id.hasPrefix(AudioOutputs.suggestPrefix) ? "Switch sound?" : a.title).lineLimit(1)
                                         if a.needsInput {
                                             Circle().fill(Theme.red).frame(width: 6, height: 6)
                                                 .shadow(color: Theme.red, radius: 3)
@@ -650,23 +654,41 @@ struct ActivityCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            ProgressRing(progress: activity.finished ? 1 : (activity.progress ?? stepProgress),
-                         color: activity.color, size: 92, line: 7) {
-                VStack(spacing: 0) {
-                    Text(centerText).font(.system(size: 20, weight: .bold)).monospacedDigit()
-                    Text(centerLabel).font(.system(size: 9)).foregroundStyle(Theme.secondary)
+            if showsRing {
+                ProgressRing(progress: activity.finished ? 1 : (activity.progress ?? stepProgress),
+                             color: activity.color, size: 92, line: 7) {
+                    VStack(spacing: 0) {
+                        Text(centerText).font(.system(size: 20, weight: .bold)).monospacedDigit()
+                        Text(centerLabel).font(.system(size: 9)).foregroundStyle(Theme.secondary)
+                    }
                 }
+            } else {
+                // Simple prompt / event: a large icon instead of an empty progress ring.
+                ZStack {
+                    Circle().fill(activity.color.opacity(0.18))
+                    Circle().strokeBorder(activity.color.opacity(0.4), lineWidth: 1.5)
+                    Image(systemName: activity.icon).font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(activity.color)
+                }
+                .frame(width: 92, height: 92)
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Text(activity.title).font(.system(size: 14, weight: .bold))
-                    Text(activity.subtitle).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text(activity.title).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    if showsRing {
+                        Text(activity.subtitle).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    }
                     Spacer(minLength: 4)
+                    if showsRing || activity.finished {
                     Text(status.0)
                         .font(.system(size: 10, weight: .bold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(status.1.opacity(0.18), in: Capsule())
                         .foregroundStyle(status.1)
+                    }
+                }
+                if !showsRing && !activity.subtitle.isEmpty {
+                    Text(activity.subtitle).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(activity.steps.suffix(4)) { step in
@@ -733,13 +755,21 @@ struct ActivityCard: View {
                             .buttonStyle(PillButtonStyle(fill: activity.needsInput ? .white : Theme.cardHi,
                                                          fg: activity.needsInput ? .black : .white, height: 26))
                     }
-                    Button("Dismiss") { ActivityCenter.shared.remove(activity.id); onBack() }
-                        .buttonStyle(PillButtonStyle(height: 26))
+                    if !activity.id.hasPrefix(AudioOutputs.suggestPrefix) {
+                        Button("Dismiss") { ActivityCenter.shared.remove(activity.id); onBack() }
+                            .buttonStyle(PillButtonStyle(height: 26))
+                    }
                     Spacer()
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Progress ring for things that progress (agents, downloads, timers, recording); a big icon for prompts.
+    private var showsRing: Bool {
+        activity.kind == .agent || activity.progress != nil || !activity.steps.isEmpty
+            || activity.id == ScreenRecorder.activityID
     }
 
     private var stepProgress: Double? {
