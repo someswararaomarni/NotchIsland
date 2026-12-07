@@ -9,6 +9,9 @@ struct NotificationItem: Identifiable, Hashable {
     let subtitle: String
     let body: String
     let date: Date
+    var thread: String = ""   // conversation: the app's thread id, else the title (WhatsApp: chat name)
+
+    var chatKey: String { thread.isEmpty ? title : thread }
 }
 
 /// Notifications grouped by app, newest group first.
@@ -61,7 +64,13 @@ final class NotificationStore: ObservableObject {
 
     func dismiss(_ item: NotificationItem) { hide([item.id]) }
     func clear(_ group: NotificationGroup) { hide(group.items.map(\.id)) }
-    func clearAll() { hide(groups.flatMap { $0.items.map(\.id) }) }
+    func clearAll() {
+        hide(groups.flatMap { $0.items.map(\.id) })
+        if UserDefaults.standard.object(forKey: "clearInMacOS") as? Bool ?? true { SystemNotificationCenter.clearAll() }
+    }
+    func clear(chat key: String, in group: NotificationGroup) {
+        hide(group.items.filter { $0.chatKey == key }.map(\.id))
+    }
 
     private func hide(_ ids: [String]) {
         hidden.formUnion(ids)
@@ -123,19 +132,20 @@ final class NotificationStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let rec = sqlite3_column_int64(stmt, 0)
             let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "unknown"
-            var title = "", subtitle = "", body = ""
+            var title = "", subtitle = "", body = "", thread = ""
             if let blob = sqlite3_column_blob(stmt, 2) {
                 let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 2)))
                 if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
                     title = find("titl", in: plist) ?? ""
                     subtitle = find("subt", in: plist) ?? ""
                     body = find("body", in: plist) ?? ""
+                    thread = find("thre", in: plist) ?? ""
                 }
             }
             let date = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 3))
             guard !(title.isEmpty && body.isEmpty) else { continue }
             out.append(NotificationItem(id: "sys-\(rec)", bundle: bundle, title: title,
-                                        subtitle: subtitle, body: body, date: date))
+                                        subtitle: subtitle, body: body, date: date, thread: thread))
         }
         return (out, false)
     }
@@ -151,3 +161,47 @@ final class NotificationStore: ObservableObject {
         return nil
     }
 }
+
+
+/// Clears macOS Notification Center by pressing its own Clear All / Close buttons (Accessibility).
+/// macOS has no API to remove other apps' notifications; this is the same thing you'd click yourself.
+enum SystemNotificationCenter {
+    static func clearAll() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        guard AXIsProcessTrustedWithOptions(opts) else { return }
+        let script = """
+        tell application "System Events"
+          -- open Notification Center (click the clock in the menu bar)
+          tell process "ControlCenter" to click (first menu bar item of menu bar 1 whose description contains "Clock")
+          delay 0.8
+          tell process "NotificationCenter"
+            repeat 12 times
+              set pressed to false
+              try
+                set els to entire contents of window 1
+                repeat with e in els
+                  try
+                    repeat with a in actions of e
+                      set n to name of a
+                      if n contains "Clear All" or n contains "Close" then
+                        perform a
+                        set pressed to true
+                        delay 0.3
+                        exit repeat
+                      end if
+                    end repeat
+                  end try
+                  if pressed then exit repeat
+                end repeat
+              end try
+              if not pressed then exit repeat
+            end repeat
+          end tell
+          key code 53
+        end tell
+        """
+        DispatchQueue.global(qos: .userInitiated).async { _ = MusicController.run(script) }
+    }
+}
+
+import ApplicationServices

@@ -1457,9 +1457,15 @@ struct NotificationGroupView: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: toggle)
 
-            // Latest one always visible; the rest when expanded (stacked look when collapsed).
-            ForEach(isOpen ? group.items : Array(group.items.prefix(1))) { n in
-                row(n)
+            // Collapsed: latest one. Expanded: per-chat sub-groups when the app has several conversations.
+            if isOpen && chats.count > 1 {
+                ForEach(chats, id: \.key) { chat in
+                    ChatGroupView(key: chat.key, items: chat.items, group: group)
+                }
+            } else {
+                ForEach(isOpen ? group.items : Array(group.items.prefix(1))) { n in
+                    row(n)
+                }
             }
             if !isOpen && group.items.count > 1 {
                 Button(action: toggle) {
@@ -1481,6 +1487,17 @@ struct NotificationGroupView: View {
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
             }
         )
+    }
+
+    /// Conversations in this app, newest first.
+    private var chats: [(key: String, items: [NotificationItem])] {
+        var order: [String] = []
+        var map: [String: [NotificationItem]] = [:]
+        for n in group.items {
+            if map[n.chatKey] == nil { order.append(n.chatKey) }
+            map[n.chatKey, default: []].append(n)
+        }
+        return order.map { ($0, map[$0]!) }
     }
 
     private var appIcon: some View {
@@ -1514,5 +1531,62 @@ struct NotificationGroupView: View {
             Button("Open \(group.appName)") { store.open(n) }
             Button("Dismiss") { store.dismiss(n) }
         }
+    }
+}
+
+
+/// One conversation (person or group chat) inside an app's notifications; expand to see every message.
+struct ChatGroupView: View {
+    let key: String
+    let items: [NotificationItem]
+    let group: NotificationGroup
+    @State private var open = false
+    @ObservedObject var store = NotificationStore.shared
+
+    private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
+    private var isGroupChat: Bool { items.contains { !$0.subtitle.isEmpty } || items.contains { $0.body.contains(": ") } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button { withAnimation(Motion.content) { open.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isGroupChat ? "person.3.fill" : "person.fill")
+                        .font(.system(size: 9)).foregroundStyle(Theme.secondary).frame(width: 14)
+                    Text(name).font(.system(size: 11, weight: .bold)).lineLimit(1)
+                    if items.count > 1 {
+                        Text("\(items.count)").font(.system(size: 9, weight: .bold))
+                            .padding(.horizontal, 5).frame(height: 14)
+                            .background(Theme.accent.opacity(0.3), in: Capsule())
+                    }
+                    Spacer(minLength: 4)
+                    Text(items.first?.date ?? Date(), style: .time).font(.system(size: 9)).foregroundStyle(Theme.secondary)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                        .rotationEffect(.degrees(open ? 180 : 0)).foregroundStyle(Theme.secondary)
+                    Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
+                        Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
+                    }
+                    .buttonStyle(IconCircleStyle(size: 16))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            ForEach(open ? items : Array(items.prefix(1))) { n in
+                VStack(alignment: .leading, spacing: 1) {
+                    if !n.subtitle.isEmpty { Text(n.subtitle).font(.system(size: 10, weight: .semibold)).lineLimit(1) }
+                    Text(n.body).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(open ? 3 : 1)
+                }
+                .padding(.leading, 20)
+                .contentShape(Rectangle())
+                .onTapGesture { store.open(n) }
+            }
+            if !open && items.count > 1 {
+                Text("+ \(items.count - 1) more").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.accent).padding(.leading, 20)
+            }
+        }
+        .padding(.vertical, 5).padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.04)))
+        .padding(.leading, 24)
     }
 }

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 enum CaptureMode: String, CaseIterable, Identifiable {
     case full = "Full screen", area = "Partial area", window = "Window"
+    // Scrolling capture is on hold: ScrollCapture.swift is ready; add `scrolling` here to enable it.
     var id: String { rawValue }
     var args: [String] {
         switch self {
