@@ -52,10 +52,36 @@ PY
 
 git tag "v$VERSION"
 git push origin HEAD "v$VERSION"
-gh release create "v$VERSION" "$ZIP" "$DMG" --title "NotchIsland $VERSION" --generate-notes
-git add Casks/notchisland.rb && git commit -m "Cask: NotchIsland $VERSION" && git push origin HEAD
+NOTES=$(mktemp)
+cat > "$NOTES" <<NOTES_EOF
+## Install
+
+**Homebrew**
+\`\`\`bash
+brew tap $GH_USER/notchisland https://github.com/$GH_USER/NotchIsland
+brew install --cask notchisland
+\`\`\`
+
+**Or download** \`NotchIsland-$VERSION.dmg\` below, drag it to Applications, then **right-click › Open** the first time (the app isn't notarized yet; Homebrew handles this for you).
+
+No Dock icon: hover the notch or press **⌥⌘N**. Turn on **Controls › Open at login**.
+
+## Permissions (asked only when you use the feature)
+
+Screen Recording (capture/record) · Full Disk Access (Notifications tab) · Calendars & Reminders · Automation (players, browsers) · Accessibility (Clear all in Notification Center) · Microphone (recording with mic) · Bluetooth (AirPods banner).
+For browser media extras, enable **View › Developer › Allow JavaScript from Apple Events** in Chrome (Develop menu in Safari).
+
+Full guide: https://github.com/$GH_USER/NotchIsland#readme
+
+**macOS 14 Sonoma or later · Apple Silicon and Intel**
+NOTES_EOF
+gh release create "v$VERSION" "$ZIP" "$DMG" --title "NotchIsland $VERSION" --notes-file "$NOTES"
+rm -f "$NOTES"
+git add Casks/notchisland.rb && git commit -m "Cask: NotchIsland $VERSION
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git push origin HEAD
 
 echo
 echo "Released $VERSION."
-echo "Install:  brew install --cask $GH_USER/NotchIsland/notchisland   (after: brew tap $GH_USER/NotchIsland https://github.com/$GH_USER/NotchIsland)"
+echo "Install:  brew tap $GH_USER/notchisland https://github.com/$GH_USER/NotchIsland && brew install --cask notchisland"
 echo "Website:  https://github.com/$GH_USER/NotchIsland/releases/download/v$VERSION/NotchIsland-$VERSION.dmg"

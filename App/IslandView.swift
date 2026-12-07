@@ -1082,6 +1082,7 @@ struct ControlsTab: View {
                 }
             }
             Divider().overlay(Color.white.opacity(0.1))
+            LoginItemRow()
             HapticsRow()
             ClaudeSetupRow()
             CodexSetupRow()
@@ -1406,5 +1407,34 @@ struct ChatGroupView: View {
         .padding(.vertical, 5).padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.04)))
         .padding(.leading, 24)
+    }
+}
+
+
+import ServiceManagement
+
+/// "Open at login" via SMAppService (macOS 13+). Off by default.
+struct LoginItemRow: View {
+    @State private var on = SMAppService.mainApp.status == .enabled
+    @State private var error: String?
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Open at login").font(.system(size: 13, weight: .bold))
+                Text(error ?? "Start NotchIsland automatically when you log in")
+                    .font(.system(size: 11)).foregroundStyle(error == nil ? Theme.secondary : Theme.orange)
+            }
+            Spacer()
+            GlassSwitch(isOn: $on)
+        }
+        .onChange(of: on) { _, v in
+            do {
+                if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+                on = SMAppService.mainApp.status == .enabled
+            }
+        }
     }
 }

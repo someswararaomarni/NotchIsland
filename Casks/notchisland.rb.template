@@ -4,17 +4,25 @@ cask "notchisland" do
 
   url "https://github.com/__GH_USER__/NotchIsland/releases/download/v#{version}/NotchIsland-#{version}.zip"
   name "NotchIsland"
-  desc "Dynamic Island for the Mac notch: music, screenshots, temp vault, controls"
+  desc "Dynamic Island for the Mac notch: now playing, live activities, notifications, tools"
   homepage "https://github.com/__GH_USER__/NotchIsland"
 
-  depends_on macos: :sonoma
+  depends_on macos: ">= :sonoma"
 
   app "NotchIsland.app"
 __POSTFLIGHT__
-  uninstall quit: "app.notchisland.NotchIsland"
+  uninstall quit: "app.notchisland.NotchIsland",
+            login_item: "NotchIsland"
 
   zap trash: [
     "~/Library/Application Support/NotchIsland",
+    "~/Library/Caches/app.notchisland.NotchIsland",
     "~/Library/Preferences/app.notchisland.NotchIsland.plist",
   ]
+
+  caveats <<~EOS
+    NotchIsland has no Dock icon: hover the notch (or press ⌥⌘N) to open it.
+    It asks for each macOS permission only when you use that feature.
+    Full permissions list: https://github.com/__GH_USER__/NotchIsland#permissions
+  EOS
 end
