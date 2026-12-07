@@ -11,6 +11,8 @@ final class AudioOutputs: ObservableObject {
         let id: AudioDeviceID
         let name: String
         let transport: UInt32
+        let uid: String
+        let hasVolume: Bool       // HDMI/DisplayPort monitors usually don't: volume is on the monitor
 
         var icon: String {
             switch transport {
@@ -52,7 +54,8 @@ final class AudioOutputs: ObservableObject {
         let before = Set(devices.map(\.id))
         devices = Self.allDeviceIDs().compactMap { id in
             guard Self.hasOutput(id) else { return nil }
-            return Device(id: id, name: Self.name(id), transport: Self.transport(id))
+            return Device(id: id, name: Self.name(id), transport: Self.transport(id),
+                          uid: Self.uid(id), hasVolume: Self.hasVolume(id))
         }
         current = Self.defaultOutput()
         // A monitor with speakers just appeared (not at launch) and isn't already playing: offer to switch.
@@ -80,7 +83,33 @@ final class AudioOutputs: ObservableObject {
         ActivityCenter.shared.remove(activityID)
     }
 
+    /// Switches output. If media is playing, pause → switch → resume, so browsers (Chrome/YouTube)
+    /// restart their audio cleanly instead of freezing the video for a few seconds.
     func select(_ d: Device) {
+        guard d.id != current else { return }
+        let music = MusicController.shared
+        let wasPlaying = music.playing && music.system != nil
+        if wasPlaying {
+            NowPlaying.shared.send(.pause)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.setDefault(d)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NowPlaying.shared.send(.play) }
+            }
+        } else {
+            setDefault(d)
+        }
+        current = d.id
+        Haptics.tick()
+    }
+
+    /// Plays a short chime on that device only, without switching.
+    func test(_ d: Device) {
+        guard let s = NSSound(named: "Glass")?.copy() as? NSSound else { return }
+        s.playbackDeviceIdentifier = d.uid
+        s.play()
+    }
+
+    private func setDefault(_ d: Device) {
         var id = d.id
         let size = UInt32(MemoryLayout<AudioDeviceID>.size)
         for selector in [kAudioHardwarePropertyDefaultOutputDevice, kAudioHardwarePropertyDefaultSystemOutputDevice] {
@@ -88,8 +117,6 @@ final class AudioOutputs: ObservableObject {
                                                   mElement: kAudioObjectPropertyElementMain)
             AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, size, &id)
         }
-        current = d.id
-        Haptics.tick()
     }
 
     // MARK: CoreAudio helpers
@@ -119,6 +146,23 @@ final class AudioOutputs: ObservableObject {
         var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &name)
         return (name?.takeRetainedValue() as String?) ?? "Output"
+    }
+
+    private static func uid(_ id: AudioDeviceID) -> String {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID, mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &uid)
+        return (uid?.takeRetainedValue() as String?) ?? ""
+    }
+
+    private static func hasVolume(_ id: AudioDeviceID) -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioDevicePropertyScopeOutput,
+                                              mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectHasProperty(id, &addr) { return true }
+        addr.mElement = 1   // some devices expose per-channel volume only
+        return AudioObjectHasProperty(id, &addr)
     }
 
     private static func transport(_ id: AudioDeviceID) -> UInt32 {
@@ -155,9 +199,20 @@ struct AudioOutputSection: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(audio.devices) { d in
-                            SelectPill(title: d.name, icon: d.icon, selected: audio.current == d.id) { audio.select(d) }
+                            HStack(spacing: 4) {
+                                SelectPill(title: d.name, icon: d.icon, selected: audio.current == d.id) { audio.select(d) }
+                                Button { audio.test(d) } label: {
+                                    Image(systemName: "speaker.wave.1.fill").font(.system(size: 8, weight: .bold))
+                                }
+                                .buttonStyle(IconCircleStyle(size: 18))
+                                    .help("Play a test sound on \(d.name)")
+                            }
                         }
                     }
+                }
+                if let d = audio.devices.first(where: { $0.id == audio.current }), d.isDisplay, !d.hasVolume {
+                    Text("\(d.name)'s volume is controlled on the monitor. No sound? Check its volume, mute and sound output settings.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
                 }
             }
         }
