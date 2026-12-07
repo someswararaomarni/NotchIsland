@@ -109,12 +109,14 @@ struct CalendarTab: View {
     @State private var text = ""
 
     var body: some View {
-        if !cal.calendarAccess && !cal.reminderAccess {
-            VStack(spacing: 8) {
-                Image(systemName: "calendar.badge.clock").font(.system(size: 24)).foregroundStyle(Theme.accent)
-                Text("See your week and reminders here").font(.system(size: 14, weight: .bold))
-                Button("Allow Calendar & Reminders") { cal.requestAccess() }
-                    .buttonStyle(PillButtonStyle(fill: Theme.accent))
+        if !cal.calendarAccess {
+            HStack(spacing: 14) {
+                connectOption(icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1),
+                              title: "Mac Calendar", sub: "iCloud and any accounts already on this Mac",
+                              button: cal.calendarDenied ? "Open Privacy Settings" : "Connect") { cal.requestAccess() }
+                connectOption(icon: "g.circle.fill", color: Color(red: 0.26, green: 0.52, blue: 0.96),
+                              title: "Google Calendar", sub: "Add your Google account in System Settings, then connect. Your password stays with macOS.",
+                              button: "Add Google account") { CalendarStore.openInternetAccounts(); cal.requestAccess() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -126,6 +128,12 @@ struct CalendarTab: View {
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(Capsule().fill(Color.white.opacity(0.08)))
                         .onSubmit { cal.addEvent(from: text); text = "" }
+                    HStack(spacing: 6) {
+                        Text(cal.accounts.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
+                        Spacer()
+                        Button("Add Google") { CalendarStore.openInternetAccounts() }
+                            .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+                    }
                     if !cal.lastMessage.isEmpty {
                         Text(cal.lastMessage).font(.system(size: 10)).foregroundStyle(Theme.green).lineLimit(1)
                     }
@@ -163,6 +171,23 @@ struct CalendarTab: View {
                 .frame(width: 190)
             }
         }
+    }
+}
+
+extension CalendarTab {
+    func connectOption(icon: String, color: Color, title: String, sub: String, button: String,
+                       action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack { Circle().fill(color.opacity(0.2)); Image(systemName: icon).foregroundStyle(color) }
+                .frame(width: 34, height: 34)
+            Text(title).font(.system(size: 14, weight: .bold))
+            Text(sub).font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button(button, action: action).buttonStyle(PillButtonStyle(fill: color))
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.06)))
     }
 }
 

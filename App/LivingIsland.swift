@@ -70,6 +70,7 @@ struct LivingExpanded: View {
                     case nil: Hub(go: go)
                     }
                 case .hub: Hub(go: go)
+                case .detail(.allTools): AllToolsPage(go: go)
                 case .detail(let p): DetailPage(page: p)
                 }
             }
@@ -94,7 +95,8 @@ struct LivingExpanded: View {
             case .step(let d):
                 if d > 0 { go(route == .hub ? (now != nil ? .now : .hub) : .hub) } else { go(now != nil ? .now : .hub) }
             case .jump(let i):
-                if Page.tools.indices.contains(i) { go(.detail(Page.tools[i])) }
+                let tiles = HubConfig.shared.visible
+                if tiles.indices.contains(i) { go(.detail(tiles[i])) }
             }
         }
     }
@@ -240,71 +242,247 @@ struct NowMusic: View {
     }
 }
 
-// MARK: - Hub
+// MARK: - Hub (pinned tiles) + All tools
+
+/// Which tools are pinned to the Hub, in order (stored). Everything else lives in "All tools".
+final class HubConfig: ObservableObject {
+    static let shared = HubConfig()
+    static let maxTiles = 8
+    @Published private(set) var pinned: [Page]
+
+    private init() {
+        let saved = UserDefaults.standard.stringArray(forKey: "hubPinned") ?? []
+        let all = Page.tools
+        let restored = saved.compactMap { n in all.first { $0.name == n } }
+        // New tools added in a later version show up pinned only if there's room.
+        var p = restored.isEmpty ? Array(all.prefix(Self.maxTiles)) : restored
+        if saved.isEmpty == false {
+            for t in all where !p.contains(t) && !(UserDefaults.standard.stringArray(forKey: "hubKnown") ?? []).contains(t.name) {
+                if p.count < Self.maxTiles { p.append(t) }
+            }
+        }
+        pinned = p
+        save()
+    }
+
+    var unpinned: [Page] { Page.tools.filter { !pinned.contains($0) } }
+    /// Tiles shown: pinned ones; if anything is unpinned, the last slot is "All tools".
+    var visible: [Page] {
+        let room = unpinned.isEmpty ? Self.maxTiles : Self.maxTiles - 1
+        return Array(pinned.prefix(room)) + (unpinned.isEmpty ? [] : [.allTools])
+    }
+
+    func pin(_ p: Page) { guard !pinned.contains(p) else { return }; pinned.append(p); save() }
+    func unpin(_ p: Page) { pinned.removeAll { $0 == p }; save() }
+    func move(_ p: Page, by d: Int) {
+        guard let i = pinned.firstIndex(of: p) else { return }
+        let j = min(max(i + d, 0), pinned.count - 1)
+        pinned.swapAt(i, j); save()
+    }
+    private func save() {
+        UserDefaults.standard.set(pinned.map(\.name), forKey: "hubPinned")
+        UserDefaults.standard.set(Page.tools.map(\.name), forKey: "hubKnown")
+    }
+}
+
+/// Live tile content for each tool.
+struct ToolTile {
+    let icon: String
+    let color: Color
+    let title: String
+    let sub: String
+
+    static func make(_ p: Page) -> ToolTile {
+        let music = MusicController.shared, notes = NotificationStore.shared, cal = CalendarStore.shared
+        let shots = ScreenshotStore.shared, vault = VaultStore.shared, clip = ClipboardHistory.shared
+        let pomo = Pomodoro.shared, display = DisplayController.shared
+        switch p {
+        case .music:
+            return ToolTile(icon: "music.note", color: Color(red: 1, green: 0.42, blue: 0.36), title: "Now playing",
+                            sub: music.title.isEmpty ? "Nothing playing" : music.title)
+        case .notifications:
+            return ToolTile(icon: "bell.fill", color: Theme.red, title: "Notifications",
+                            sub: notes.total == 0 ? "All clear" : "\(notes.total) new")
+        case .calendar:
+            let next = cal.events.first.map { "\($0.title ?? "") · \($0.startDate.formatted(date: .omitted, time: .shortened))" }
+            return ToolTile(icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1), title: "Calendar",
+                            sub: !cal.calendarAccess ? "Tap to connect" : (next ?? "Nothing upcoming"))
+        case .screenshots:
+            return ToolTile(icon: "camera.viewfinder", color: Color(red: 0.35, green: 0.78, blue: 0.98), title: "Capture",
+                            sub: shots.recent.isEmpty ? "Screenshot · Record" : "\(shots.recent.count) recent")
+        case .vault:
+            return ToolTile(icon: "tray.full.fill", color: Color(red: 0.39, green: 0.82, blue: 1), title: "Vault",
+                            sub: vault.exists ? "\(vault.files.count) files · \(VaultTab.format(vault.remaining))" : "Drop files here")
+        case .clipboard:
+            return ToolTile(icon: "doc.on.clipboard.fill", color: Color(red: 0.75, green: 0.35, blue: 0.95), title: "Clipboard",
+                            sub: clip.items.isEmpty ? "Copy something" : "\(clip.items.count) items")
+        case .focus:
+            let m = Int(pomo.remaining) / 60, s = Int(pomo.remaining) % 60
+            return ToolTile(icon: "timer", color: Theme.green, title: "Focus",
+                            sub: pomo.isActive ? "\(pomo.phase.rawValue) · \(String(format: "%d:%02d", m, s))" : "Start a session")
+        case .controls:
+            let b = display.screens.first(where: \.builtIn).map { Int((display.brightness[$0.id] ?? 0) * 100) }
+            return ToolTile(icon: "sun.max.fill", color: Color(red: 1, green: 0.84, blue: 0.04), title: "Controls",
+                            sub: b.map { "Brightness \($0)%" } ?? "Display · Keep awake")
+        case .allTools:
+            return ToolTile(icon: "square.grid.3x3.fill", color: .white, title: "All tools",
+                            sub: "\(HubConfig.shared.unpinned.count) more")
+        case .activity:
+            return ToolTile(icon: "sparkle", color: .white, title: "", sub: "")
+        }
+    }
+}
+
+struct ToolTileView: View {
+    let page: Page
+    let index: Int
+    let appeared: Bool
+    var compact = false
+    let open: () -> Void
+    @ObservedObject var config = HubConfig.shared
+
+    var body: some View {
+        let t = ToolTile.make(page)
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                ZStack {
+                    Circle().fill(t.color.opacity(0.2))
+                    Image(systemName: t.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.color)
+                }
+                .frame(width: 30, height: 30)
+                Spacer(minLength: 8)
+                Text(t.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                Text(t.sub).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.06)))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(TileStyle())
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : 10)
+        .animation(Motion.content.delay(0.04 * Double(index)), value: appeared)   // tiles cascade in
+        .contextMenu {
+            if page != .allTools {
+                if config.pinned.contains(page) {
+                    Button("Unpin from Hub") { withAnimation(Motion.content) { config.unpin(page) } }
+                    Button("Move left") { withAnimation(Motion.content) { config.move(page, by: -1) } }
+                    Button("Move right") { withAnimation(Motion.content) { config.move(page, by: 1) } }
+                } else {
+                    Button("Pin to Hub") { withAnimation(Motion.content) { config.pin(page) } }
+                        .disabled(config.pinned.count >= HubConfig.maxTiles)
+                }
+            }
+        }
+    }
+}
 
 struct Hub: View {
     var go: (Route) -> Void
+    @ObservedObject var config = HubConfig.shared
+    // Observe sources so the live subtitles refresh.
     @ObservedObject var music = MusicController.shared
     @ObservedObject var notes = NotificationStore.shared
     @ObservedObject var cal = CalendarStore.shared
-    @ObservedObject var shots = ScreenshotStore.shared
-    @ObservedObject var vault = VaultStore.shared
-    @ObservedObject var clip = ClipboardHistory.shared
     @ObservedObject var pomo = Pomodoro.shared
     @ObservedObject var display = DisplayController.shared
     @State private var appeared = false
 
-    private struct Tile: Identifiable { let id: Page; let icon: String; let color: Color; let title: String; let sub: String }
-
-    private var tiles: [Tile] {
-        let builtIn = display.screens.first(where: \.builtIn).map { Int((display.brightness[$0.id] ?? 0) * 100) }
-        let next = cal.events.first.map { "\($0.title ?? "") · \($0.startDate.formatted(date: .omitted, time: .shortened))" }
-        return [
-            Tile(id: .music, icon: "music.note", color: Color(red: 1, green: 0.42, blue: 0.36), title: "Now playing",
-                 sub: music.title.isEmpty ? "Nothing playing" : music.title),
-            Tile(id: .notifications, icon: "bell.fill", color: Theme.red, title: "Notifications",
-                 sub: notes.total == 0 ? "All clear" : "\(notes.total) new"),
-            Tile(id: .calendar, icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1), title: "Calendar",
-                 sub: next ?? (cal.calendarAccess ? "Nothing today" : "Tap to connect")),
-            Tile(id: .screenshots, icon: "camera.viewfinder", color: Color(red: 0.35, green: 0.78, blue: 0.98), title: "Capture",
-                 sub: shots.recent.isEmpty ? "Screenshot · Record" : "\(shots.recent.count) recent"),
-            Tile(id: .vault, icon: "tray.full.fill", color: Color(red: 0.39, green: 0.82, blue: 1), title: "Vault",
-                 sub: vault.exists ? "\(vault.files.count) files · \(VaultTab.format(vault.remaining))" : "Drop files here"),
-            Tile(id: .clipboard, icon: "doc.on.clipboard.fill", color: Color(red: 0.75, green: 0.35, blue: 0.95), title: "Clipboard",
-                 sub: clip.items.isEmpty ? "Copy something" : "\(clip.items.count) items"),
-            Tile(id: .controls, icon: "timer", color: Theme.green, title: "Focus",
-                 sub: pomo.isActive ? "\(pomo.phase.rawValue) · round \(pomo.round)" : "Start a session"),
-            Tile(id: .controls, icon: "sun.max.fill", color: Color(red: 1, green: 0.84, blue: 0.04), title: "Controls",
-                 sub: builtIn.map { "Brightness \($0)%" } ?? "Display · Keep awake"),
-        ]
-    }
-
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            ForEach(Array(tiles.enumerated()), id: \.offset) { i, t in
-                Button { go(.detail(t.id)) } label: {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ZStack {
-                            Circle().fill(t.color.opacity(0.2))
-                            Image(systemName: t.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.color)
-                        }
-                        .frame(width: 30, height: 30)
-                        Spacer(minLength: 8)
-                        Text(t.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                        Text(t.sub).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.06)))
-                    .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .buttonStyle(TileStyle())
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 10)
-                .animation(Motion.content.delay(0.04 * Double(i)), value: appeared)   // tiles cascade in
+            ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
+                ToolTileView(page: p, index: i, appeared: appeared) { go(.detail(p)) }
             }
         }
         .onAppear { appeared = true }
+    }
+}
+
+/// Every tool, scrollable, with search. Right-click to pin / unpin.
+struct AllToolsPage: View {
+    var go: (Route) -> Void
+    @ObservedObject var config = HubConfig.shared
+    @State private var query = ""
+    @State private var appeared = false
+
+    private var results: [Page] {
+        query.isEmpty ? Page.tools : Page.tools.filter { ToolTile.make($0).title.localizedCaseInsensitiveContains(query) || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                TextField("Search tools", text: $query).textFieldStyle(.plain).font(.system(size: 12))
+                Text("Right-click a tile to pin it").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            }
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(Array(results.enumerated()), id: \.element) { i, p in
+                        ToolTileView(page: p, index: i, appeared: appeared, compact: true) { go(.detail(p)) }
+                            .overlay(alignment: .topTrailing) {
+                                if config.pinned.contains(p) {
+                                    Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.secondary).padding(10)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+        .onAppear { appeared = true }
+    }
+}
+
+// MARK: - Focus
+
+struct FocusPage: View {
+    @ObservedObject var p = Pomodoro.shared
+
+    var body: some View {
+        HStack(spacing: 22) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: Theme.green, size: 150, line: 10) {
+                VStack(spacing: 2) {
+                    Text(time).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                        .contentTransition(.numericText())
+                    Text(p.isActive ? p.phase.rawValue : "Ready").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(p.isActive ? "Round \(p.round) of 4" : "Focus session").font(.system(size: 18, weight: .bold))
+                Text("5 min break after each round, 15 min after every 4th. You'll get a chime and a tap.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 4) {
+                    ForEach(1...4, id: \.self) { i in
+                        Capsule().fill(i < p.round || (i == p.round && p.isActive) ? Theme.green : Color.white.opacity(0.12))
+                            .frame(width: 28, height: 5)
+                    }
+                }
+                Spacer(minLength: 4)
+                if p.isActive {
+                    PomodoroButtons()
+                } else {
+                    HStack(spacing: 6) {
+                        ForEach([15, 25, 50], id: \.self) { m in
+                            Button { Haptics.tick(); p.start(minutes: m) } label: { Text("\(m) min") }
+                                .buttonStyle(PillButtonStyle(fill: m == 25 ? Theme.green : Theme.cardHi, height: 32))
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var progress: Double {
+        let total = Double((p.phase == .focus ? p.focusMinutes : (p.phase == .short ? 5 : 15)) * 60)
+        return total > 0 ? 1 - p.remaining / total : 0
+    }
+    private var time: String {
+        let r = p.isActive ? p.remaining : Double(p.focusMinutes * 60)
+        return String(format: "%d:%02d", Int(r) / 60, Int(r) % 60)
     }
 }
 
@@ -334,6 +512,8 @@ struct DetailPage: View {
             case .vault: VaultTab()
             case .clipboard: ClipboardTab()
             case .controls: ControlsTab()
+            case .focus: FocusPage()
+            case .allTools: EmptyView()   // handled by LivingExpanded
             case .activity: EmptyView()
             }
         }

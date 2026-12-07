@@ -375,8 +375,9 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, controls
-    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .controls]
+    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, allTools
+    /// Every tool, in default order. New tools are added here (they appear in "All tools"; users pin what they want).
+    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls]
     var icon: String {
         switch self {
         case .music: return "music.note"
@@ -386,6 +387,8 @@ enum Page: Hashable {
         case .notifications: return "bell"
         case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
+        case .focus: return "timer"
+        case .allTools: return "square.grid.3x3.fill"
         case .activity: return "sparkle"
         }
     }
@@ -398,254 +401,10 @@ enum Page: Hashable {
         case .notifications: return "Notifications"
         case .calendar: return "Calendar"
         case .clipboard: return "Clipboard & Note"
+        case .focus: return "Focus"
+        case .allTools: return "All tools"
         case .activity(let id): return id
         }
-    }
-}
-
-struct ExpandedView: View {
-    var notchWidth: CGFloat = 200
-    var notchHeight: CGFloat = 32
-    @EnvironmentObject var state: IslandState
-    @ObservedObject var live = ActivityCenter.shared
-    @ObservedObject var music = MusicController.shared
-    @State private var page: Page?
-    @State private var appeared = false
-
-    private var pages: [Page] { live.sorted.map { .activity($0.id) } + Page.tools }
-
-    /// Most important card: agent needing you → running activity → playing music → last viewed.
-    private var bestPage: Page {
-        if let id = state.focusedActivity, live.activities.contains(where: { $0.id == id }) { return .activity(id) }
-        if let top = live.top, !top.finished { return .activity(top.id) }
-        if music.playing { return .music }
-        return state.lastPage ?? .music
-    }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            ChipRow(pages: pages, selection: $page, notchWidth: notchWidth)
-                .frame(height: notchHeight)
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : -6)
-                .animation(Motion.stagger(0), value: appeared)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(pages, id: \.self) { p in
-                        card(p)
-                            .padding(.horizontal, 1)
-                            .containerRelativeFrame(.horizontal)
-                            .scrollTransition(.interactive, axis: .horizontal) { view, phase in
-                                view.scaleEffect(1 - abs(phase.value) * 0.1)
-                                    .opacity(1 - abs(phase.value) * 0.6)
-                                    .blur(radius: abs(phase.value) * 4)
-                                    .rotation3DEffect(.degrees(phase.value * -8), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-                            }
-                            .id(p)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $page)
-            .overlay { PageArrows(pages: pages, page: $page) }
-            .overlay(alignment: .bottom) {
-                PageDots(pages: pages, current: page).offset(y: 7)
-                    .opacity(appeared ? 1 : 0)
-                    .animation(Motion.stagger(2), value: appeared)
-            }
-            .opacity(appeared ? 1 : 0)
-            .blur(radius: appeared ? 0 : 10)
-            .scaleEffect(appeared ? 1 : 0.94, anchor: .top)
-            .offset(y: appeared ? 0 : -10)
-            .animation(Motion.stagger(1), value: appeared)
-        }
-        .onAppear {
-            page = bestPage
-            appeared = true
-        }
-        .onChange(of: page) { old, new in
-            if old != nil, new != nil, old != new { Haptics.tick() }
-            if let new, case .activity = new {} else if let new { state.lastPage = new }
-        }
-        .onChange(of: state.nav?.1) { _, _ in
-            guard let n = state.nav?.0 else { return }
-            let list = pages
-            let idx = page.flatMap { list.firstIndex(of: $0) } ?? 0
-            let target: Int
-            switch n {
-            case .step(let d): target = min(max(idx + d, 0), list.count - 1)
-            case .jump(let i): target = min(max(i + list.count - Page.tools.count, 0), list.count - 1)  // 1 = Music…
-            }
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = list[target] }
-        }
-        .onChange(of: state.focusedActivity) { _, id in
-            if let id { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = .activity(id) } }
-        }
-    }
-
-    @ViewBuilder private func card(_ p: Page) -> some View {
-        Group {
-            switch p {
-            case .activity(let id):
-                if let a = live.activities.first(where: { $0.id == id }) {
-                    ActivityCard(activity: a) {}.pageCard()
-                } else { Color.clear }
-            case .music: MusicTab().pageCard()
-            case .screenshots: ScreenshotsTab().pageCard()
-            case .vault: VaultTab().pageCard()
-            case .controls: ControlsTab().pageCard()
-            case .notifications: NotificationsTab().pageCard()
-            case .calendar: CalendarTab().pageCard()
-            case .clipboard: ClipboardTab().pageCard()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// ‹ › buttons at the card edges while the pointer is over the island (for mouse users).
-struct PageArrows: View {
-    let pages: [Page]
-    @Binding var page: Page?
-    @State private var hovering = false
-
-    private var index: Int { page.flatMap { pages.firstIndex(of: $0) } ?? 0 }
-
-    var body: some View {
-        HStack {
-            arrow("chevron.left", enabled: index > 0) { go(-1) }
-            Spacer()
-            arrow("chevron.right", enabled: index < pages.count - 1) { go(1) }
-        }
-        .padding(.horizontal, 2)
-        .opacity(hovering ? 1 : 0)
-        .animation(.easeInOut(duration: 0.18), value: hovering)
-        .onHover { hovering = $0 }
-    }
-
-    private func go(_ d: Int) {
-        let t = min(max(index + d, 0), pages.count - 1)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = pages[t] }
-    }
-
-    private func arrow(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .bold))
-                .frame(width: 24, height: 44)
-                .background(Capsule().fill(Color.black.opacity(0.55)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.15)))
-                .foregroundStyle(.white)
-        }
-        .buttonStyle(PressableStyle())
-        .opacity(enabled ? 1 : 0)
-        .allowsHitTesting(enabled)
-        .accessibilityLabel(icon == "chevron.left" ? "Previous card" : "Next card")
-    }
-}
-
-struct PageDots: View {
-    let pages: [Page]
-    let current: Page?
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(pages, id: \.self) { p in
-                Capsule()
-                    .fill(Color.white.opacity(p == current ? 0.9 : 0.25))
-                    .frame(width: p == current ? 14 : 5, height: 5)
-            }
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: current)
-        .allowsHitTesting(false)
-    }
-}
-
-/// Activities first (with progress rings), then the tool icons. Doubles as the page indicator.
-struct ChipRow: View {
-    let pages: [Page]
-    @Binding var selection: Page?
-    var notchWidth: CGFloat
-    @ObservedObject var live = ActivityCenter.shared
-    @ObservedObject private var notes = NotificationStore.shared
-    @ObservedObject private var tint = Tint.shared
-    @Namespace private var ns
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // Left of the notch: running activities, or the current card's name.
-            Group {
-                if live.activities.isEmpty {
-                    Text(selection.map { title($0) } ?? "")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .contentTransition(.opacity)
-                        .animation(.easeInOut(duration: 0.2), value: selection)
-                        .padding(.leading, 6)
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(live.sorted) { a in
-                                chip(.activity(a.id)) {
-                                    HStack(spacing: 6) {
-                                        ActivityGlyph(activity: a, size: 20)
-                                        Text(a.needsInput && a.kind == .agent ? "Needs you" : a.title).lineLimit(1)
-                                        if a.needsInput {
-                                            Circle().fill(Theme.red).frame(width: 6, height: 6)
-                                                .shadow(color: Theme.red, radius: 3)
-                                        }
-                                    }
-                                    .padding(.leading, 3).padding(.trailing, 10)
-                                }
-                                .overlay(Capsule().strokeBorder(a.needsInput ? Theme.red.opacity(0.6) : .clear))
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer().frame(width: notchWidth + 16)
-
-            // Right of the notch: the tools.
-            HStack(spacing: 3) {
-                ForEach(Page.tools, id: \.self) { p in
-                    chip(p) { Image(systemName: p.icon).font(.system(size: 11, weight: .semibold)).frame(width: 25) }
-                        .overlay(alignment: .topTrailing) {
-                            if p == .notifications, notes.total > 0 {
-                                Text(notes.total > 99 ? "99+" : "\(notes.total)")
-                                    .font(.system(size: 8, weight: .bold)).padding(.horizontal, 4).frame(height: 13)
-                                    .background(Theme.red, in: Capsule()).foregroundStyle(.white)
-                                    .offset(x: 4, y: -4)
-                            }
-                        }
-                        .help(p.name)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-
-    private func title(_ p: Page) -> String {
-        if case .activity(let id) = p { return live.activities.first { $0.id == id }?.title ?? "" }
-        return p.name
-    }
-
-    private func chip<L: View>(_ p: Page, @ViewBuilder label: () -> L) -> some View {
-        Button {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { selection = p }
-        } label: {
-            label()
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(selection == p ? .white : Theme.secondary)
-                .frame(height: 26)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
-                .background {
-                    if selection == p {
-                        Capsule().fill(Theme.accent.opacity(0.3)).matchedGeometryEffect(id: "chip", in: ns)
-                    }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressableStyle())
     }
 }
 
@@ -1281,8 +1040,6 @@ struct ControlsTab: View {
         ScrollView(showsIndicators: false) {
         VStack(alignment: .leading, spacing: 10) {
             DisplaySection()
-            Divider().overlay(Color.white.opacity(0.1))
-            PomodoroSection()
             Divider().overlay(Color.white.opacity(0.1))
             HStack(spacing: 12) {
                 Image(systemName: "cup.and.saucer.fill")

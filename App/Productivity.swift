@@ -16,9 +16,21 @@ final class CalendarStore: ObservableObject {
     private var timer: Timer?
     private var alerted: Set<String> = []
 
+    private static func hasAccess(_ type: EKEntityType) -> Bool {
+        let s = EKEventStore.authorizationStatus(for: type)
+        return s == .fullAccess || s.rawValue == 3   // 3 = legacy "authorized" on some systems
+    }
+
+    /// Calendar accounts macOS syncs (iCloud, Google, Outlook…), for the connect screen.
+    var accounts: [String] { Array(Set(store.sources.filter { $0.sourceType != .birthdays }.map(\.title))).sorted() }
+
+    static func openInternetAccounts() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")!)
+    }
+
     private init() {
-        calendarAccess = EKEventStore.authorizationStatus(for: .event) == .fullAccess
-        reminderAccess = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+        calendarAccess = Self.hasAccess(.event)
+        reminderAccess = Self.hasAccess(.reminder)
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             self?.reload()
         }
@@ -28,7 +40,14 @@ final class CalendarStore: ObservableObject {
         }
     }
 
+    /// macOS won't ask again after a denial; send the person to the right Privacy page instead.
+    var calendarDenied: Bool { EKEventStore.authorizationStatus(for: .event) == .denied }
+
     func requestAccess() {
+        if calendarDenied {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+            return
+        }
         store.requestFullAccessToEvents { ok, _ in
             DispatchQueue.main.async { self.calendarAccess = ok; self.reload() }
         }
@@ -38,6 +57,8 @@ final class CalendarStore: ObservableObject {
     }
 
     func reload() {
+        calendarAccess = Self.hasAccess(.event)
+        reminderAccess = Self.hasAccess(.reminder)
         if calendarAccess {
             let start = Calendar.current.startOfDay(for: Date())
             let end = Calendar.current.date(byAdding: .day, value: 7, to: start)!
