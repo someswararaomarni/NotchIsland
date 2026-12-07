@@ -7,7 +7,7 @@ cask "notchisland" do
   desc "Dynamic Island for the Mac notch: now playing, live activities, notifications, tools"
   homepage "https://github.com/someswararaomarni/NotchIsland"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "NotchIsland.app"
 

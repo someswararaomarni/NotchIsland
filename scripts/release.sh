@@ -59,6 +59,7 @@ cat > "$NOTES" <<NOTES_EOF
 **Homebrew**
 \`\`\`bash
 brew tap $GH_USER/notchisland https://github.com/$GH_USER/NotchIsland
+brew trust $GH_USER/notchisland
 brew install --cask notchisland
 \`\`\`
 

@@ -24,6 +24,7 @@ Works on MacBooks with a notch and on any external display (where it appears as 
 
 ```bash
 brew tap someswararaomarni/notchisland https://github.com/someswararaomarni/NotchIsland
+brew trust someswararaomarni/notchisland     # newer Homebrew asks you to trust third-party taps once
 brew install --cask notchisland
 ```
 
