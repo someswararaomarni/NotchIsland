@@ -16,7 +16,7 @@ enum LivingLayout {
         case .now:
             switch now {
             case .activity(let a): return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
-            case .music: return CGSize(width: 600, height: 212)
+            case .music: return CGSize(width: 610, height: 226)
             case nil: return hubSize
             }
         case .hub: return hubSize
@@ -66,7 +66,7 @@ struct LivingExpanded: View {
                 case .now:
                     switch now {
                     case .activity(let a): ActivityCard(activity: a) { go(.hub) }
-                    case .music: NowMusic(artNS: artNS)
+                    case .music: NowMusic(artNS: artNS, showDetails: true)
                     case nil: Hub(go: go)
                     }
                 case .hub: Hub(go: go)
@@ -195,6 +195,7 @@ struct PlainIconStyle: ButtonStyle {
 
 struct NowMusic: View {
     var artNS: Namespace.ID
+    var showDetails = false
     @ObservedObject var music = MusicController.shared
     @ObservedObject private var tint = Tint.shared
 
@@ -216,6 +217,7 @@ struct NowMusic: View {
                 }
                 Text(music.title).font(.system(size: 20, weight: .bold)).lineLimit(1).padding(.top, 6)
                 Text(music.artist).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                if showDetails { details.padding(.top, 6) }
                 Spacer(minLength: 8)
                 ScrubBar()
                 HStack(spacing: 0) {
@@ -245,6 +247,32 @@ struct NowMusic: View {
             .padding(-60)
             .allowsHitTesting(false)
         }
+    }
+
+    /// Album · where it's playing · length.
+    private var details: some View {
+        HStack(spacing: 6) {
+            if !music.album.isEmpty, music.album != music.artist {
+                Label(music.album, systemImage: "square.stack").lineLimit(1)
+                dot
+            }
+            Label(source, systemImage: music.isBrowser ? "globe" : "app.badge").lineLimit(1)
+            if music.duration > 0 {
+                dot
+                Label(SongProgress.time(music.duration), systemImage: "clock")
+            }
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(.white.opacity(0.55))
+        .labelStyle(.titleAndIcon)
+    }
+    private var dot: some View { Text("·").foregroundStyle(.white.opacity(0.35)) }
+    private var source: String {
+        if let b = music.browser { return "\(b.site.rawValue) · in \(b.browser.name)" }
+        if let bundle = music.sourceBundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return music.app
     }
 
     private func control(_ icon: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {

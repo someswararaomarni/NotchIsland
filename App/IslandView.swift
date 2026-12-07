@@ -614,8 +614,17 @@ struct MusicTab: View {
     @ObservedObject var music = MusicController.shared
     @ObservedObject private var tint = Tint.shared
     @State private var source = MusicSource.preferred
+    @Namespace private var detailNS
 
     var body: some View {
+        if !music.title.isEmpty {
+            NowMusic(artNS: detailNS, showDetails: true)   // same player as "Now", plus details
+        } else {
+            picker
+        }
+    }
+
+    @ViewBuilder private var picker: some View {
         if music.app.isEmpty || music.title.isEmpty {
             HStack(spacing: 16) {
                 Artwork(url: nil, size: 96, radius: 18)

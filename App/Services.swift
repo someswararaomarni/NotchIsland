@@ -279,6 +279,7 @@ final class MusicController: ObservableObject {
     static let shared = MusicController()
     @Published var title = ""
     @Published var artist = ""
+    @Published var album = ""
     @Published var playing = false
     @Published var app = ""                  // "Music", "Spotify", "YouTube", "YT Music", "Netflix"
     @Published var artworkURL: URL?
@@ -357,6 +358,7 @@ final class MusicController: ObservableObject {
                     self.app = appName
                     self.title = usepage ? pageTitle : n.title
                     self.artist = usepage ? (b?.artist ?? "") : (n.artist.isEmpty ? n.album : n.artist)
+                    self.album = n.artist.isEmpty ? "" : n.album
                     self.playing = n.playing
                     self.artworkURL = ott ? b?.artwork : (n.artwork ?? b?.artwork)
                     self.position = n.position
