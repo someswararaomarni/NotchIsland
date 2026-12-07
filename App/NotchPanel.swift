@@ -31,7 +31,13 @@ struct NotchGeometry {
         }
         return 190
     }
-    var notchHeight: CGFloat { max(screen.safeAreaInsets.top, 32) }
+    /// Real notch height, or the menu bar height on screens without a notch.
+    var notchHeight: CGFloat {
+        if screen.safeAreaInsets.top > 0 { return screen.safeAreaInsets.top }
+        let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
+        return max(min(menuBar, 32), 24)
+    }
+    var hasNotch: Bool { screen.safeAreaInsets.top > 0 }
     static let expandedSize = CGSize(width: 640, height: 236)
     var collapsedSize: CGSize { CGSize(width: notchWidth + 120, height: notchHeight) }
 }
@@ -40,9 +46,12 @@ final class NotchPanel: NSPanel {
     let state: IslandState
     private var geometry: NotchGeometry
 
-    init(state: IslandState) {
+    private(set) var islandScreen: NSScreen
+
+    init(state: IslandState, screen: NSScreen) {
         self.state = state
-        self.geometry = NotchGeometry(screen: NSScreen.main ?? NSScreen.screens[0])
+        self.islandScreen = screen
+        self.geometry = NotchGeometry(screen: islandScreen)
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -61,8 +70,9 @@ final class NotchPanel: NSPanel {
 
     override var canBecomeKey: Bool { true } // allow text fields / clicks
 
-    func reposition() {
-        geometry = NotchGeometry(screen: NSScreen.main ?? NSScreen.screens[0])
+    func reposition(on newScreen: NSScreen? = nil) {
+        if let newScreen { islandScreen = newScreen }
+        geometry = NotchGeometry(screen: islandScreen)
         resize(expanded: state.expanded)
     }
 

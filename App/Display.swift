@@ -18,7 +18,21 @@ final class DisplayController: ObservableObject {
     @Published private(set) var darkMode = false
     @Published private(set) var nightShift = false
 
-    private init() { refresh() }
+    private var poll: Timer?
+    private var lastSet = Date.distantPast
+
+    private init() {
+        refresh()
+        // Follow brightness keys / Control Centre (built-in screens can be read back; DDC monitors can't).
+        poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.syncBrightness() }
+    }
+
+    private func syncBrightness() {
+        guard Date().timeIntervalSince(lastSet) > 0.8 else { return }   // don't fight a slider being dragged
+        for s in screens where s.builtIn {
+            if let v = Self.builtInBrightness(s.id), abs(v - (brightness[s.id] ?? -1)) > 0.004 { brightness[s.id] = v }
+        }
+    }
 
     func refresh() {
         var count: UInt32 = 0
@@ -45,6 +59,7 @@ final class DisplayController: ObservableObject {
     func setBrightness(_ value: Double, for id: CGDirectDisplayID) {
         let v = min(max(value, 0), 1)
         brightness[id] = v
+        lastSet = Date()
         if screens.first(where: { $0.id == id })?.builtIn == true {
             Self.setBuiltInBrightness(id, v)
         } else {

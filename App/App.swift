@@ -13,12 +13,45 @@ struct NotchIslandMain {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var panel: NotchPanel!
-    let state = IslandState()
+    /// One island per connected display, each with its own open/closed state.
+    private var islands: [(panel: NotchPanel, state: IslandState)] = []
+
+    /// The island on the main display (debug options and screenshots use it).
+    private var state: IslandState { islands.first?.state ?? IslandState() }
+
+    private func displayID(_ s: NSScreen) -> CGDirectDisplayID {
+        s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+    }
+
+    private func rebuildIslands() {
+        let screens = NSScreen.screens.sorted { a, b in   // built-in / main first
+            (a == NSScreen.screens.first ? 0 : 1) < (b == NSScreen.screens.first ? 0 : 1)
+        }
+        // Keep islands whose screen is still connected; add new ones; remove the rest.
+        var kept: [(NotchPanel, IslandState)] = []
+        for s in screens {
+            if let existing = islands.first(where: { displayID($0.panel.islandScreen) == displayID(s) }) {
+                existing.panel.reposition(on: s)
+                kept.append(existing)
+            } else {
+                let st = IslandState()
+                let p = NotchPanel(state: st, screen: s)
+                p.orderFrontRegardless()
+                kept.append((p, st))
+            }
+        }
+        for old in islands where !kept.contains(where: { $0.0 === old.panel }) { old.panel.orderOut(nil) }
+        islands = kept.map { (panel: $0.0, state: $0.1) }
+    }
+
+    /// The island on the screen the pointer is on.
+    private var activeIsland: (panel: NotchPanel, state: IslandState)? {
+        let mouse = NSEvent.mouseLocation
+        return islands.first { $0.panel.islandScreen.frame.contains(mouse) } ?? islands.first
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = NotchPanel(state: state)
-        panel.orderFrontRegardless()
+        rebuildIslands()
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
         SystemActivities.start()
@@ -33,12 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // When an agent needs you, pop the island open on its card for a few seconds.
         ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
-            guard let self else { return }
+            guard let self, let island = self.activeIsland else { return }
             Haptics.alert()
-            self.state.focusedActivity = activity.id
-            self.state.setExpanded(true)
+            island.state.focusedActivity = activity.id
+            island.state.setExpanded(true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                if !(self.panel.frame.contains(NSEvent.mouseLocation)) { self.state.setExpanded(false) }
+                if !(island.panel.frame.contains(NSEvent.mouseLocation)) { island.state.setExpanded(false) }
             }
         }
         // Debug: NI_EXPANDED=music|screenshots|vault|controls opens the island on launch.
@@ -49,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            self?.panel.reposition()
+            self?.rebuildIslands()
         }
     }
 }

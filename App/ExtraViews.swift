@@ -48,22 +48,15 @@ struct DisplaySection: View {
     }
 }
 
+/// Native macOS slider: tracks the mouse itself, so it works inside the swipeable pages.
 struct BrightnessBar: View {
     @Binding var value: Double
+    @ObservedObject private var tint = Tint.shared
     var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1))
-                Capsule().fill(LinearGradient(colors: [Theme.accent.opacity(0.7), Theme.accent], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(10, g.size.width * value))
-            }
-            .contentShape(Rectangle())
-            // High priority so dragging the slider doesn't swipe the page instead.
-            .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { v in
-                value = min(max(v.location.x / g.size.width, 0), 1)
-            })
-        }
-        .frame(height: 12)
+        Slider(value: $value, in: 0...1)
+            .controlSize(.small)
+            .tint(tint.color)
+            .labelsHidden()
     }
 }
 
