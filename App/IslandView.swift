@@ -702,6 +702,14 @@ struct ActivityCard: View {
                         Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
                             .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
                     }
+                    if activity.id.hasPrefix(AudioOutputs.suggestPrefix) {
+                        Button { AudioOutputs.shared.acceptSuggestion(activity.id) } label: {
+                            Label("Switch", systemImage: "speaker.wave.2.fill")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: Theme.accent, height: 26))
+                        Button("Not now") { ActivityCenter.shared.remove(activity.id) }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
                     if activity.id == Pomodoro.activityID {
                         PomodoroButtons()
                     }

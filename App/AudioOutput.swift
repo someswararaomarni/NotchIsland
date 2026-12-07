@@ -45,12 +45,39 @@ final class AudioOutputs: ObservableObject {
 
     var hasDisplayAudio: Bool { devices.contains(where: \.isDisplay) }
 
+    private var loadedOnce = false
+    static let suggestPrefix = "audio-suggest-"
+
     func reload() {
+        let before = Set(devices.map(\.id))
         devices = Self.allDeviceIDs().compactMap { id in
             guard Self.hasOutput(id) else { return nil }
             return Device(id: id, name: Self.name(id), transport: Self.transport(id))
         }
         current = Self.defaultOutput()
+        // A monitor with speakers just appeared (not at launch) and isn't already playing: offer to switch.
+        if loadedOnce, let d = devices.first(where: { $0.isDisplay && !before.contains($0.id) && $0.id != current }) {
+            suggest(d)
+        }
+        loadedOnce = true
+    }
+
+    private func suggest(_ d: Device) {
+        let currentName = devices.first { $0.id == current }?.name ?? "this Mac"
+        var a = LiveActivity(id: Self.suggestPrefix + String(d.id), kind: .custom,
+                             title: "Play sound on \(d.name)?",
+                             subtitle: "Monitor connected · now playing on \(currentName)",
+                             icon: "speaker.wave.2.fill", color: Theme.accent)
+        a.needsInput = true          // pops the island open
+        ActivityCenter.shared.upsert(a)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { ActivityCenter.shared.remove(a.id) }
+    }
+
+    /// Called by the Switch button on the suggestion.
+    func acceptSuggestion(_ activityID: String) {
+        let raw = activityID.dropFirst(Self.suggestPrefix.count)
+        if let id = AudioDeviceID(raw), let d = devices.first(where: { $0.id == id }) { select(d) }
+        ActivityCenter.shared.remove(activityID)
     }
 
     func select(_ d: Device) {
