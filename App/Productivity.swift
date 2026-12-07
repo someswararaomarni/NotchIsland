@@ -223,20 +223,60 @@ final class CalendarStore: ObservableObject {
             .contains { s.contains($0) }
     }
 
-    /// Two minutes before a meeting with a join link: a live activity with Join.
+    // MARK: Event reminders in the island
+
+    static let reminderPrefix = "event-"
+    /// Minutes before an event to remind (0 = off).
+    @Published var leadMinutes: Int = UserDefaults.standard.object(forKey: "eventLead") as? Int ?? 30 {
+        didSet { UserDefaults.standard.set(leadMinutes, forKey: "eventLead") }
+    }
+    private var popped: Set<String> = []          // "id@start#lead" / "#start"
+    private var snoozedUntil: [String: Date] = [:]
+
+    private static func rid(_ e: EKEvent) -> String { reminderPrefix + key(e) }
+
+    /// Every 30 s: pop the island `leadMinutes` before an event, keep a countdown pill until it starts,
+    /// pop again at start (with Join for meetings), then clear 5 minutes in.
     private func meetingAlerts() {
-        for e in events {
-            let mins = e.startDate.timeIntervalSinceNow / 60
-            guard mins > -1, mins <= 2, let link = Self.joinURL(e), !alerted.contains(e.eventIdentifier) else { continue }
-            alerted.insert(e.eventIdentifier)
-            var a = LiveActivity(id: "meeting-\(e.eventIdentifier ?? "")", kind: .custom,
-                                 title: e.title ?? "Meeting",
-                                 subtitle: mins > 0.5 ? "Starts in \(Int(mins.rounded())) min" : "Starting now",
-                                 icon: "video.fill", color: Theme.accent)
-            a.link = link
-            a.needsInput = true
+        guard leadMinutes > 0 else { return }
+        let now = Date()
+        for e in events where !e.isAllDay && !isDone(e) {
+            let id = Self.rid(e)
+            let mins = e.startDate.timeIntervalSince(now) / 60
+            guard mins > -5 else { ActivityCenter.shared.remove(id); continue }
+            guard mins <= Double(leadMinutes) else { continue }
+            if let until = snoozedUntil[id], until > now { continue }
+            var a = ActivityCenter.shared.activities.first { $0.id == id } ??
+                LiveActivity(id: id, kind: .custom, title: e.title ?? "Event", icon: "calendar",
+                             color: Color(cgColor: e.calendar.cgColor))
+            let span = "\(e.startDate.formatted(date: .omitted, time: .shortened))–\(e.endDate.formatted(date: .omitted, time: .shortened))"
+            a.subtitle = (mins > 0.5 ? "In \(Int(mins.rounded())) min" : "Starting now") + " · " + span
+            a.link = Self.joinURL(e)
+            a.icon = a.link != nil ? "video.fill" : "calendar"
+            // Pop open twice: at the lead time and at the start.
+            let leadKey = id + "#lead", startKey = id + "#start"
+            if !popped.contains(leadKey) { popped.insert(leadKey); a.needsInput = true }
+            else if mins <= 0.5, !popped.contains(startKey) { popped.insert(startKey); a.needsInput = true; Haptics.alert() }
+            else { a.needsInput = false }
             ActivityCenter.shared.upsert(a)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 300) { ActivityCenter.shared.remove(a.id) }
+            if a.needsInput {   // back to a quiet countdown pill after the pop
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                    ActivityCenter.shared.update(id) { $0.needsInput = false }
+                }
+            }
+        }
+    }
+
+    func snooze(_ activityID: String) {
+        snoozedUntil[activityID] = Date().addingTimeInterval(300)
+        popped.remove(activityID + "#lead")
+        ActivityCenter.shared.remove(activityID)
+        Haptics.tick()
+    }
+
+    static func openCalendarApp() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
         }
     }
 }

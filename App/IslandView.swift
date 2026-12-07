@@ -315,6 +315,11 @@ struct CompactView: View {
     private func shortStatus(_ a: LiveActivity) -> String {
         if a.finished { return "Done" }
         if a.id == ScreenRecorder.activityID { return String(a.subtitle.prefix(while: { $0 != " " })) }
+        if a.id.hasPrefix(CalendarStore.reminderPrefix) {
+            // "In 28 min · …" → "Standup · 28m"
+            let mins = a.subtitle.components(separatedBy: " ").dropFirst().first ?? ""
+            return "\(a.title.prefix(12)) · " + (a.subtitle.hasPrefix("Starting") ? "now" : "\(mins)m")
+        }
         if let p = a.progress { return "\(Int(p * 100))%" }
         let done = a.steps.filter { $0.state == .done }.count
         return a.steps.isEmpty ? "Working" : "\(done)/\(a.steps.count)"
@@ -485,6 +490,12 @@ struct ActivityCard: View {
                     if let link = activity.link {
                         Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
                             .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
+                    }
+                    if activity.id.hasPrefix(CalendarStore.reminderPrefix) {
+                        Button { CalendarStore.openCalendarApp() } label: { Label("Open in Calendar", systemImage: "calendar") }
+                            .buttonStyle(SecondaryButtonStyle())
+                        Button { CalendarStore.shared.snooze(activity.id) } label: { Label("Snooze 5 min", systemImage: "zzz") }
+                            .buttonStyle(SecondaryButtonStyle())
                     }
                     if activity.id == Pomodoro.activityID {
                         PomodoroButtons()

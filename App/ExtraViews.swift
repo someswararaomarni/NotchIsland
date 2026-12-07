@@ -205,6 +205,16 @@ struct CalendarTab: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    Menu {
+                        ForEach([0, 10, 15, 30, 60], id: \.self) { m in
+                            Button(m == 0 ? "Off" : "\(m) min before") { cal.leadMinutes = m }
+                        }
+                    } label: {
+                        Label(cal.leadMinutes == 0 ? "Island reminders off" : "Remind \(cal.leadMinutes) min before",
+                              systemImage: "bell.badge")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     Text("Calendars: " + cal.accounts.joined(separator: ", "))
                         .font(.system(size: 9)).foregroundStyle(Theme.secondary).lineLimit(2)
                     Button("Add an account…") { CalendarStore.openInternetAccounts() }
