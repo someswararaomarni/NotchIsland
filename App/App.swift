@@ -13,6 +13,10 @@ struct NotchIslandMain {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        CGDisplayRestoreColorSyncSettings()   // undo software dimming
+    }
+
     /// One island per connected display, each with its own open/closed state.
     private var islands: [(panel: NotchPanel, state: IslandState)] = []
 
@@ -52,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         rebuildIslands()
+        SoftwareDim.reapply()
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
         SystemActivities.start()
@@ -83,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.rebuildIslands()
+            DisplayController.shared.refresh()
+            SoftwareDim.reapply()
         }
     }
 }

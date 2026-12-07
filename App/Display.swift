@@ -54,6 +54,9 @@ final class DisplayController: ObservableObject {
 
     var hasExternal: Bool { screens.contains { !$0.builtIn } }
 
+    /// How an external screen's brightness is controlled: "hardware" (DDC) or "software" (picture dimming).
+    func mode(for s: Screen) -> String { s.builtIn ? "" : (DDC.works ? "hardware" : "software dim") }
+
     // MARK: Brightness
 
     func setBrightness(_ value: Double, for id: CGDirectDisplayID) {
@@ -64,7 +67,11 @@ final class DisplayController: ObservableObject {
             Self.setBuiltInBrightness(id, v)
         } else {
             UserDefaults.standard.set(v, forKey: "ddc-\(id)")
-            DDC.setBrightness(Int(v * 100))
+            if DDC.works {
+                DDC.setBrightness(Int(v * 100))
+            } else {
+                SoftwareDim.set(id, v)
+            }
         }
     }
 
@@ -182,6 +189,15 @@ enum DDC {
         return out
     }()
 
+    /// Whether the external monitor accepts DDC writes (tested once, lazily).
+    static let works: Bool = {
+        guard let writeSym = dlsym(iokit, "IOAVServiceWriteI2C"), !services.isEmpty else { return false }
+        let write = unsafeBitCast(writeSym, to: WriteFn.self)
+        var req: [UInt8] = [0x82, 0x01, 0x10]   // harmless "get brightness" request
+        var ck: UInt8 = 0x6E ^ 0x51; for b in req { ck ^= b }; req.append(ck)
+        return services.contains { write($0, 0x37, 0x51, &req, UInt32(req.count)) == 0 }
+    }()
+
     /// VCP 0x10 = luminance, 0...100.
     static func setBrightness(_ value: Int) {
         guard let writeSym = dlsym(iokit, "IOAVServiceWriteI2C") else { return }
@@ -198,6 +214,26 @@ enum DDC {
                     usleep(20_000)
                 }
             }
+        }
+    }
+}
+
+
+/// Fallback for monitors without DDC: dims the picture by scaling the display's gamma (15%–100%).
+enum SoftwareDim {
+    static func set(_ id: CGDirectDisplayID, _ value: Double) {
+        let v = Float(0.15 + 0.85 * min(max(value, 0), 1))
+        if v >= 0.999 {
+            CGDisplayRestoreColorSyncSettings()
+        } else {
+            CGSetDisplayTransferByFormula(id, 0, v, 1, 0, v, 1, 0, v, 1)
+        }
+    }
+
+    /// Re-apply saved dimming (gamma resets when displays reconfigure) — and clear it on quit.
+    static func reapply() {
+        for s in DisplayController.shared.screens where !s.builtIn && !DDC.works {
+            if let v = UserDefaults.standard.object(forKey: "ddc-\(s.id)") as? Double, v < 0.999 { set(s.id, v) }
         }
     }
 }

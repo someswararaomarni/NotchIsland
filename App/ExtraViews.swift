@@ -15,7 +15,11 @@ struct DisplaySection: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(s.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            if !s.builtIn { Text("beta").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondary) }
+                            if !s.builtIn {
+                                Text(d.mode(for: s)).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.secondary)
+                                    .help(DDC.works ? "Changes the monitor's own brightness (DDC)"
+                                                    : "This monitor doesn't accept brightness commands, so the picture is dimmed instead")
+                            }
                             Spacer()
                             Text("\(Int((d.brightness[s.id] ?? 0) * 100))%").font(.system(size: 10).monospacedDigit())
                                 .foregroundStyle(Theme.secondary)
