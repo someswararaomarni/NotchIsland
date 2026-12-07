@@ -82,11 +82,11 @@ enum BrowserMedia {
                 let p = raw.components(separatedBy: sep)
                 guard p.count >= 7 else { continue }
                 var title = p[0], artist = p[1]
-                let key = String(url.prefix(while: { $0 != "?" }))
-                if generic.contains(title.trimmingCharacters(in: .whitespaces)), let r = remembered[key] {
+                let pageKey = url   // remember titles per page (Netflix hides them while controls are hidden)
+                if generic.contains(title.trimmingCharacters(in: .whitespaces)), let r = remembered[pageKey] {
                     title = r.0; artist = r.1
                 } else if !generic.contains(title) {
-                    remembered[key] = (title, artist)
+                    remembered[pageKey] = (title, artist)
                 }
                 let s = State(browser: b, tabKey: key, site: site, title: title, artist: artist, playing: p[2] == "playing",
                               position: Double(p[3]) ?? 0, duration: Double(p[4]) ?? 0,

@@ -327,6 +327,10 @@ final class LocalServer {
         if let app = comps?.queryItems?.first(where: { $0.name == "app" })?.value, !app.isEmpty {
             json["_app"] = app
         }
+        if path == "/debug/seek", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+            DispatchQueue.main.async { MusicController.shared.seek(by: 10) }
+            return false
+        }
         // Debug only (NI_PIN set): simulate pressing Allow/Deny.
         if path == "/debug/answer", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
             let id = json["id"] as? String ?? ""
