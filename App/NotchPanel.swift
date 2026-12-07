@@ -14,6 +14,11 @@ final class IslandState: ObservableObject {
     var lastPage: Page?
     var onExpandChange: ((Bool) -> Void)?
 
+    /// Page navigation requests from mouse wheel / keyboard: +1, -1, or a direct index (jump).
+    enum Nav: Equatable { case step(Int), jump(Int) }
+    @Published var nav: (Nav, UUID)? = nil
+    func navigate(_ n: Nav) { nav = (n, UUID()) }
+
     func setExpanded(_ value: Bool) {
         guard value != expanded else { return }
         onExpandChange?(value)
@@ -69,6 +74,41 @@ final class NotchPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true } // allow text fields / clicks
+
+    private var lastWheel = Date.distantPast
+
+    /// Opened with the keyboard and you clicked elsewhere → close (like Spotlight).
+    override func resignKey() {
+        super.resignKey()
+        if state.expanded, !frame.contains(NSEvent.mouseLocation) { state.setExpanded(false) }
+    }
+
+    /// Mouse wheel (not trackpad) over the top row flips cards; elsewhere it scrolls normally.
+    override func scrollWheel(with e: NSEvent) {
+        let topRow = (contentView?.bounds.height ?? 0) - 40
+        let p = e.locationInWindow
+        if state.expanded, !e.hasPreciseScrollingDeltas, p.y > topRow,
+           abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX), Date().timeIntervalSince(lastWheel) > 0.25 {
+            lastWheel = Date()
+            state.navigate(.step(e.scrollingDeltaY < 0 ? 1 : -1))
+            return
+        }
+        super.scrollWheel(with: e)
+    }
+
+    /// ← / → switch cards, 1–9 jump, Esc closes. Text fields keep their own keys.
+    override func keyDown(with e: NSEvent) {
+        if firstResponder is NSTextView { super.keyDown(with: e); return }
+        switch e.keyCode {
+        case 123: state.navigate(.step(-1))          // ←
+        case 124: state.navigate(.step(1))           // →
+        case 53: state.setExpanded(false)            // Esc
+        default:
+            if let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n) {
+                state.navigate(.jump(n - 1))
+            } else { super.keyDown(with: e) }
+        }
+    }
 
     func reposition(on newScreen: NSScreen? = nil) {
         if let newScreen { islandScreen = newScreen }

@@ -16,6 +16,15 @@ open NotchIsland.xcodeproj
 
 The `.xcodeproj` is generated from `project.yml` and is not committed. Add new Swift files under `App/` and re-run `xcodegen generate`.
 
+## Mouse & keyboard
+
+| Action | Trackpad | Mouse / keyboard |
+|---|---|---|
+| Open the island | Hover the notch | Hover, or **⌥⌘N** (opens on the screen under the pointer) |
+| Next / previous card | Swipe sideways | **‹ ›** buttons, mouse wheel over the top icon row, **← / →** |
+| Jump to a card | Click an icon in the top row | Click an icon, or **1–7** |
+| Close | Move the pointer away | Move away, click elsewhere, or **Esc** |
+
 ## Live activities
 
 The island shows running tasks (AI agents, builds, downloads, timers) as a Live strip with progress rings.

@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         islands = kept.map { (panel: $0.0, state: $0.1) }
     }
 
+    var islandCount: Int { islands.count }
+
     /// The island on the screen the pointer is on.
     private var activeIsland: (panel: NotchPanel, state: IslandState)? {
         let mouse = NSEvent.mouseLocation
@@ -57,6 +59,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         rebuildIslands()
         SoftwareDim.reapply()
+        // ⌥⌘N: open the island on the pointer's screen and give it keyboard focus (← → 1–7 Esc).
+        HotKey.shared.onPress = { [weak self] in
+            guard let island = self?.activeIsland else { return }
+            if island.state.expanded {
+                island.state.setExpanded(false)
+            } else {
+                island.state.setExpanded(true)
+                NSApp.activate(ignoringOtherApps: true)
+                island.panel.makeKeyAndOrderFront(nil)
+            }
+        }
+        HotKey.shared.register()
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
         SystemActivities.start()

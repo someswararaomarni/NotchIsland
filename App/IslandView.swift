@@ -443,6 +443,7 @@ struct ExpandedView: View {
             }
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $page)
+            .overlay { PageArrows(pages: pages, page: $page) }
             .overlay(alignment: .bottom) {
                 PageDots(pages: pages, current: page).offset(y: 7)
                     .opacity(appeared ? 1 : 0)
@@ -461,6 +462,17 @@ struct ExpandedView: View {
         .onChange(of: page) { old, new in
             if old != nil, new != nil, old != new { Haptics.tick() }
             if let new, case .activity = new {} else if let new { state.lastPage = new }
+        }
+        .onChange(of: state.nav?.1) { _, _ in
+            guard let n = state.nav?.0 else { return }
+            let list = pages
+            let idx = page.flatMap { list.firstIndex(of: $0) } ?? 0
+            let target: Int
+            switch n {
+            case .step(let d): target = min(max(idx + d, 0), list.count - 1)
+            case .jump(let i): target = min(max(i + list.count - Page.tools.count, 0), list.count - 1)  // 1 = Music…
+            }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = list[target] }
         }
         .onChange(of: state.focusedActivity) { _, id in
             if let id { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = .activity(id) } }
@@ -484,6 +496,46 @@ struct ExpandedView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// ‹ › buttons at the card edges while the pointer is over the island (for mouse users).
+struct PageArrows: View {
+    let pages: [Page]
+    @Binding var page: Page?
+    @State private var hovering = false
+
+    private var index: Int { page.flatMap { pages.firstIndex(of: $0) } ?? 0 }
+
+    var body: some View {
+        HStack {
+            arrow("chevron.left", enabled: index > 0) { go(-1) }
+            Spacer()
+            arrow("chevron.right", enabled: index < pages.count - 1) { go(1) }
+        }
+        .padding(.horizontal, 2)
+        .opacity(hovering ? 1 : 0)
+        .animation(.easeInOut(duration: 0.18), value: hovering)
+        .onHover { hovering = $0 }
+    }
+
+    private func go(_ d: Int) {
+        let t = min(max(index + d, 0), pages.count - 1)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { page = pages[t] }
+    }
+
+    private func arrow(_ icon: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .bold))
+                .frame(width: 24, height: 44)
+                .background(Capsule().fill(Color.black.opacity(0.55)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.15)))
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(PressableStyle())
+        .opacity(enabled ? 1 : 0)
+        .allowsHitTesting(enabled)
+        .accessibilityLabel(icon == "chevron.left" ? "Previous card" : "Next card")
     }
 }
 
