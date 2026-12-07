@@ -13,6 +13,7 @@ final class AudioOutputs: ObservableObject {
         let transport: UInt32
         let uid: String
         let hasVolume: Bool       // HDMI/DisplayPort monitors usually don't: volume is on the monitor
+        var works = true          // false when the device can't actually start (e.g. HDMI audio over an adapter)
 
         var icon: String {
             switch transport {
@@ -32,6 +33,8 @@ final class AudioOutputs: ObservableObject {
 
     @Published private(set) var devices: [Device] = []
     @Published private(set) var current: AudioDeviceID = 0
+    /// Result of the silent playback test per device (monitors only).
+    private var probed: [String: Bool] = [:]
 
     private init() {
         reload()
@@ -54,15 +57,61 @@ final class AudioOutputs: ObservableObject {
         let before = Set(devices.map(\.id))
         devices = Self.allDeviceIDs().compactMap { id in
             guard Self.hasOutput(id) else { return nil }
-            return Device(id: id, name: Self.name(id), transport: Self.transport(id),
-                          uid: Self.uid(id), hasVolume: Self.hasVolume(id))
+            let uid = Self.uid(id)
+            var d = Device(id: id, name: Self.name(id), transport: Self.transport(id),
+                           uid: uid, hasVolume: Self.hasVolume(id))
+            d.works = probed[uid] ?? true
+            return d
         }
+        probeMonitors()
         current = Self.defaultOutput()
         // A monitor with speakers just appeared (not at launch) and isn't already playing: offer to switch.
         if loadedOnce, let d = devices.first(where: { $0.isDisplay && !before.contains($0.id) && $0.id != current }) {
-            suggest(d)
+            // Only offer it once the silent test says it can really play.
+            let uid = d.uid
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ok = Self.canPlay(d.id)
+                DispatchQueue.main.async {
+                    self.probed[uid] = ok
+                    if ok { self.suggest(d) }
+                    self.applyProbes()
+                }
+            }
         }
         loadedOnce = true
+    }
+
+    /// Silent test of each monitor output (HDMI/DisplayPort), once per device.
+    private func probeMonitors() {
+        for d in devices where d.isDisplay && probed[d.uid] == nil {
+            let id = d.id, uid = d.uid
+            probed[uid] = true   // optimistic until tested
+            DispatchQueue.global(qos: .utility).async {
+                let ok = Self.canPlay(id)
+                DispatchQueue.main.async { self.probed[uid] = ok; self.applyProbes() }
+            }
+        }
+    }
+
+    private func applyProbes() {
+        devices = devices.map { var d = $0; d.works = probed[d.uid] ?? true; return d }
+    }
+
+    /// Starts the device for ~0.4 s writing silence and checks macOS actually asks for audio.
+    static func canPlay(_ id: AudioDeviceID) -> Bool {
+        var procID: AudioDeviceIOProcID?
+        var calls = 0
+        let lock = NSLock()
+        guard AudioDeviceCreateIOProcIDWithBlock(&procID, id, nil, { _, _, _, out, _ in
+            for b in UnsafeMutableAudioBufferListPointer(out) { if let p = b.mData { memset(p, 0, Int(b.mDataByteSize)) } }
+            lock.lock(); calls += 1; lock.unlock()
+        }) == noErr, let proc = procID else { return false }
+        defer { AudioDeviceDestroyIOProcID(id, proc) }
+        guard AudioDeviceStart(id, proc) == noErr else { return false }
+        Thread.sleep(forTimeInterval: 0.4)
+        AudioDeviceStop(id, proc)
+        lock.lock(); defer { lock.unlock() }
+        return calls > 0
     }
 
     private func suggest(_ d: Device) {
@@ -86,7 +135,7 @@ final class AudioOutputs: ObservableObject {
     /// Switches output. If media is playing, pause → switch → resume, so browsers (Chrome/YouTube)
     /// restart their audio cleanly instead of freezing the video for a few seconds.
     func select(_ d: Device) {
-        guard d.id != current else { return }
+        guard d.id != current, d.works else { return }
         let music = MusicController.shared
         let wasPlaying = music.playing && music.system != nil
         if wasPlaying {
@@ -200,7 +249,11 @@ struct AudioOutputSection: View {
                     HStack(spacing: 6) {
                         ForEach(audio.devices) { d in
                             HStack(spacing: 4) {
-                                SelectPill(title: d.name, icon: d.icon, selected: audio.current == d.id) { audio.select(d) }
+                                SelectPill(title: d.name, icon: d.works ? d.icon : "speaker.slash.fill",
+                                           selected: audio.current == d.id) { audio.select(d) }
+                                    .opacity(d.works ? 1 : 0.45)
+                                    .disabled(!d.works)
+                                    .help(d.works ? "Play sound on \(d.name)" : "Can't play sound over this connection")
                                 Button { audio.test(d) } label: {
                                     Image(systemName: "speaker.wave.1.fill").font(.system(size: 8, weight: .bold))
                                 }
@@ -210,7 +263,10 @@ struct AudioOutputSection: View {
                         }
                     }
                 }
-                if let d = audio.devices.first(where: { $0.id == audio.current }), d.isDisplay, !d.hasVolume {
+                if let bad = audio.devices.first(where: { !$0.works }) {
+                    Text("\(bad.name) can't play sound over this connection. The cable, adapter or hub may not carry audio; try a direct HDMI/DisplayPort cable.")
+                        .font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
+                } else if let d = audio.devices.first(where: { $0.id == audio.current }), d.isDisplay, !d.hasVolume {
                     Text("\(d.name)'s volume is controlled on the monitor. No sound? Check its volume, mute and sound output settings.")
                         .font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
                 }
@@ -227,8 +283,10 @@ struct AudioOutputMenu: View {
             Menu {
                 ForEach(audio.devices) { d in
                     Button { audio.select(d) } label: {
-                        Label(d.name, systemImage: audio.current == d.id ? "checkmark" : d.icon)
+                        Label(d.works ? d.name : "\(d.name) (no sound over this connection)",
+                              systemImage: audio.current == d.id ? "checkmark" : d.icon)
                     }
+                    .disabled(!d.works)
                 }
             } label: {
                 Image(systemName: audio.devices.first { $0.id == audio.current }?.icon ?? "speaker.wave.2.fill")
