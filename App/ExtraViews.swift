@@ -109,6 +109,10 @@ struct CalendarTab: View {
     @State private var text = ""
 
     var body: some View {
+        content.onAppear { cal.syncNow(); cal.reload() }   // fresh data whenever the page opens
+    }
+
+    @ViewBuilder private var content: some View {
         if !cal.calendarAccess {
             HStack(spacing: 14) {
                 connectOption(icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1),

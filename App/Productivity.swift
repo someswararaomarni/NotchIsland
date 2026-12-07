@@ -14,7 +14,14 @@ final class CalendarStore: ObservableObject {
     @Published private(set) var reminderAccess = false
     @Published var lastMessage = ""
     private var timer: Timer?
+    private var syncTimer: Timer?
     private var alerted: Set<String> = []
+
+    /// Asks macOS to fetch new data from calendar accounts now; changes then arrive via EKEventStoreChanged.
+    func syncNow() {
+        guard calendarAccess || reminderAccess else { return }
+        store.refreshSourcesIfNecessary()
+    }
 
     private static func hasAccess(_ type: EKEntityType) -> Bool {
         let s = EKEventStore.authorizationStatus(for: type)
@@ -38,6 +45,8 @@ final class CalendarStore: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.reload(); self?.meetingAlerts()
         }
+        // Ask macOS to sync accounts (Google, iCloud, Exchange) every 2 minutes so outside changes arrive sooner.
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in self?.syncNow() }
     }
 
     /// macOS won't ask again after a denial; send the person to the right Privacy page instead.
