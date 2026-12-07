@@ -37,7 +37,6 @@ struct DisplaySection: View {
                     }
                 }
             }
-            AudioOutputSection()
             HStack(spacing: 6) {
                 if d.screens.count > 1 {
                     SelectPill(title: "Extend", icon: "rectangle.split.2x1", selected: !d.mirrored) { d.setMirrored(false) }

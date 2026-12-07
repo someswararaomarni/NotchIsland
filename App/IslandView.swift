@@ -280,7 +280,7 @@ struct CompactView: View {
             HStack(spacing: 6) {
                 if let a = acts.first {
                     ActivityGlyph(activity: a, size: 20)
-                    Text(a.needsInput ? (a.kind == .agent ? "Needs you" : (a.id.hasPrefix(AudioOutputs.suggestPrefix) ? "Switch sound?" : String(a.title.prefix(16))))
+                    Text(a.needsInput ? (a.kind == .agent ? "Needs you" : String(a.title.prefix(16)))
                                       : shortStatus(a))
                         .foregroundStyle(a.needsInput && a.kind == .agent ? Theme.orange : a.color)
                         .lineLimit(1)
@@ -585,8 +585,7 @@ struct ChipRow: View {
                                 chip(.activity(a.id)) {
                                     HStack(spacing: 6) {
                                         ActivityGlyph(activity: a, size: 20)
-                                        Text(a.needsInput && a.kind == .agent ? "Needs you"
-                                             : a.id.hasPrefix(AudioOutputs.suggestPrefix) ? "Switch sound?" : a.title).lineLimit(1)
+                                        Text(a.needsInput && a.kind == .agent ? "Needs you" : a.title).lineLimit(1)
                                         if a.needsInput {
                                             Circle().fill(Theme.red).frame(width: 6, height: 6)
                                                 .shadow(color: Theme.red, radius: 3)
@@ -726,14 +725,6 @@ struct ActivityCard: View {
                         Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
                             .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
                     }
-                    if activity.id.hasPrefix(AudioOutputs.suggestPrefix) {
-                        Button { AudioOutputs.shared.acceptSuggestion(activity.id) } label: {
-                            Label("Switch", systemImage: "speaker.wave.2.fill")
-                        }
-                        .buttonStyle(PillButtonStyle(fill: Theme.accent, height: 26))
-                        Button("Not now") { ActivityCenter.shared.remove(activity.id) }
-                            .buttonStyle(SecondaryButtonStyle())
-                    }
                     if activity.id == Pomodoro.activityID {
                         PomodoroButtons()
                     }
@@ -761,12 +752,10 @@ struct ActivityCard: View {
                                 .buttonStyle(SecondaryButtonStyle())
                         }
                     }
-                    if !activity.id.hasPrefix(AudioOutputs.suggestPrefix) {
-                        Button { ActivityCenter.shared.remove(activity.id); onBack() } label: {
-                            Label("Dismiss", systemImage: "xmark")
-                        }
-                        .buttonStyle(SecondaryButtonStyle())
+                    Button { ActivityCenter.shared.remove(activity.id); onBack() } label: {
+                        Label("Dismiss", systemImage: "xmark")
                     }
+                    .buttonStyle(SecondaryButtonStyle())
                     Spacer()
                 }
             }
@@ -908,7 +897,6 @@ struct MusicTab: View {
                             .font(.system(size: 9, weight: .bold)).kerning(1)
                             .foregroundStyle(Theme.secondary)
                         Spacer()
-                        AudioOutputMenu()
                         if music.playing { Equalizer() }
                     }
                     Text(music.title.isEmpty ? "Not playing" : music.title)
