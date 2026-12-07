@@ -859,6 +859,7 @@ struct MusicTab: View {
                             .font(.system(size: 9, weight: .bold)).kerning(1)
                             .foregroundStyle(Theme.secondary)
                         Spacer()
+                        AudioOutputMenu()
                         if music.playing { Equalizer() }
                     }
                     Text(music.title.isEmpty ? "Not playing" : music.title)
