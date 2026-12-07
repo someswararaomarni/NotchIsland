@@ -440,49 +440,139 @@ struct AllToolsPage: View {
 
 struct FocusPage: View {
     @ObservedObject var p = Pomodoro.shared
+    @State private var custom = false
+    private let presets = [15, 25, 50]
 
     var body: some View {
         HStack(spacing: 22) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: Theme.green, size: 150, line: 10) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: Theme.green, size: 136, line: 9) {
                 VStack(spacing: 2) {
                     Text(time).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
-                    Text(p.isActive ? p.phase.rawValue : "Ready").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                        .animation(.spring(response: 0.35), value: time)
+                    Text(p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text(p.isActive ? "Round \(p.round) of 4" : "Focus session").font(.system(size: 18, weight: .bold))
-                Text("5 min break after each round, 15 min after every 4th. You'll get a chime and a tap.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 4) {
-                    ForEach(1...4, id: \.self) { i in
-                        Capsule().fill(i < p.round || (i == p.round && p.isActive) ? Theme.green : Color.white.opacity(0.12))
-                            .frame(width: 28, height: 5)
-                    }
-                }
-                Spacer(minLength: 4)
-                if p.isActive {
-                    PomodoroButtons()
-                } else {
-                    HStack(spacing: 6) {
-                        ForEach([15, 25, 50], id: \.self) { m in
-                            Button { Haptics.tick(); p.start(minutes: m) } label: { Text("\(m) min") }
-                                .buttonStyle(PillButtonStyle(fill: m == 25 ? Theme.green : Theme.cardHi, height: 32))
+                HStack(alignment: .firstTextBaseline) {
+                    Text(p.isActive ? "Round \(p.round) of 4" : "Focus session").font(.system(size: 18, weight: .bold))
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach(1...4, id: \.self) { i in
+                            Capsule().fill(i < p.round || (i == p.round && p.isActive) ? Theme.green : Color.white.opacity(0.12))
+                                .frame(width: 22, height: 5)
                         }
                     }
+                }
+                if p.isActive {
+                    Text("Next: \(p.phase == .focus ? (p.round % 4 == 0 ? "\(p.longBreak) min long break" : "\(p.shortBreak) min break") : "focus \(p.focusMinutes) min")")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 4)
+                    PomodoroButtons()
+                } else {
+                    // Duration: presets + custom
+                    row("Focus min") {
+                        ForEach(presets, id: \.self) { m in
+                            chip("\(m)", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m }
+                        }
+                        chip("Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true }
+                        if custom || !presets.contains(p.focusMinutes) {
+                            Stepper5(value: $p.focusMinutes, range: 5...180, unit: "min")
+                        }
+                    }
+                    row("Breaks") {
+                        Stepper5(value: $p.shortBreak, range: 1...30, step: 1, unit: "short")
+                        Stepper5(value: $p.longBreak, range: 5...60, unit: "long")
+                    }
+                    Spacer(minLength: 2)
+                    Button { Haptics.bump(); p.start(minutes: p.focusMinutes) } label: {
+                        Label("Start \(p.focusMinutes) min", systemImage: "play.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 34))
+                    .keyboardShortcut(.defaultAction)
                 }
             }
             Spacer(minLength: 0)
         }
+        .onAppear { custom = !presets.contains(p.focusMinutes) }
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 6) {
+            Text(label.uppercased()).font(.system(size: 9, weight: .bold)).kerning(0.8)
+                .foregroundStyle(Theme.secondary).frame(width: 66, alignment: .leading)
+            content()
+        }
+    }
+
+    /// Selection chip: outlined when off, filled when on (clearly different from the Start button).
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { action() } } label: {
+            Text(title).font(.system(size: 12, weight: .semibold)).fixedSize()
+                .padding(.horizontal, 12).frame(minWidth: 40).frame(height: 28)
+                .background(Capsule().fill(selected ? Color.white.opacity(0.9) : Color.white.opacity(0.06)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.18)))
+                .foregroundStyle(selected ? .black : .white)
+        }
+        .buttonStyle(PressableStyle())
     }
 
     private var progress: Double {
-        let total = Double((p.phase == .focus ? p.focusMinutes : (p.phase == .short ? 5 : 15)) * 60)
+        let total = Double((p.phase == .focus ? p.focusMinutes : (p.phase == .short ? p.shortBreak : p.longBreak)) * 60)
         return total > 0 ? 1 - p.remaining / total : 0
     }
     private var time: String {
         let r = p.isActive ? p.remaining : Double(p.focusMinutes * 60)
         return String(format: "%d:%02d", Int(r) / 60, Int(r) % 60)
+    }
+}
+
+/// − value + control; also adjusts with the scroll wheel / trackpad.
+struct Stepper5: View {
+    @Binding var value: Int
+    var range: ClosedRange<Int>
+    var step = 5
+    var unit: String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button { change(-step) } label: { Image(systemName: "minus").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 26) }
+                .buttonStyle(PressableStyle())
+            Text("\(value) \(unit)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                .contentTransition(.numericText()).fixedSize().frame(minWidth: 52)
+            Button { change(step) } label: { Image(systemName: "plus").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 26) }
+                .buttonStyle(PressableStyle())
+        }
+        .padding(.horizontal, 4).frame(height: 28)
+        .background(Capsule().fill(Color.white.opacity(0.06)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
+        .foregroundStyle(.white)
+        .background(ScrollCatcher { dy in change(dy > 0 ? -step : step) })
+    }
+
+    private func change(_ d: Int) {
+        let v = min(max(value + d, range.lowerBound), range.upperBound)
+        guard v != value else { return }
+        withAnimation(.spring(response: 0.3)) { value = v }
+        Haptics.tick()
+    }
+}
+
+/// Reports scroll-wheel steps over a view (one call per notch / gesture chunk).
+struct ScrollCatcher: NSViewRepresentable {
+    var onScroll: (CGFloat) -> Void
+    func makeNSView(context: Context) -> NSView { V(onScroll: onScroll) }
+    func updateNSView(_ v: NSView, context: Context) { (v as? V)?.onScroll = onScroll }
+    final class V: NSView {
+        var onScroll: (CGFloat) -> Void
+        private var acc: CGFloat = 0
+        init(onScroll: @escaping (CGFloat) -> Void) { self.onScroll = onScroll; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func scrollWheel(with e: NSEvent) {
+            acc += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 12 : e.scrollingDeltaY
+            if abs(acc) >= 1 { onScroll(acc); acc = 0 }
+        }
     }
 }
 

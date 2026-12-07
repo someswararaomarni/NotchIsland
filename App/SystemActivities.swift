@@ -233,7 +233,18 @@ final class Pomodoro: ObservableObject {
     @Published private(set) var phase: Phase = .focus
     @Published private(set) var round = 1
     @Published private(set) var remaining: TimeInterval = 25 * 60
-    @Published var focusMinutes = 25
+    @Published var focusMinutes = UserDefaults.standard.object(forKey: "focusMinutes") as? Int ?? 25 {
+        didSet {
+            UserDefaults.standard.set(focusMinutes, forKey: "focusMinutes")
+            if !running && phase == .focus && round == 1 { total = TimeInterval(focusMinutes * 60); remaining = total }
+        }
+    }
+    @Published var shortBreak = UserDefaults.standard.object(forKey: "shortBreak") as? Int ?? 5 {
+        didSet { UserDefaults.standard.set(shortBreak, forKey: "shortBreak") }
+    }
+    @Published var longBreak = UserDefaults.standard.object(forKey: "longBreak") as? Int ?? 15 {
+        didSet { UserDefaults.standard.set(longBreak, forKey: "longBreak") }
+    }
     private var total: TimeInterval = 25 * 60
     private var endsAt: Date?
     private var timer: Timer?
@@ -271,8 +282,8 @@ final class Pomodoro: ObservableObject {
         let mins: Int
         switch p {
         case .focus: mins = focusMinutes
-        case .short: mins = 5
-        case .long: mins = 15
+        case .short: mins = shortBreak
+        case .long: mins = longBreak
         }
         total = TimeInterval(mins * 60)
         remaining = total
