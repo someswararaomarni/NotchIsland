@@ -335,7 +335,7 @@ final class MusicController: ObservableObject {
             var sysInfo = sys
             var b: BrowserMedia.State?
             if let n = sysInfo, BrowserMedia.isBrowser(n.bundle) {
-                b = BrowserMedia.poll()   // site + extras (skip ad…)
+                b = BrowserMedia.poll(prefer: sys?.title)   // the tab that's actually playing (or matches)
                 // Browser "now playing" without any media tab is a ghost from a closed/left tab: ignore it.
                 // (If the browser blocks our check, we can't verify, so keep it only while actually playing.)
                 let browserName = BrowserMedia.browsers.first { $0.bundle == n.bundle }?.name ?? ""

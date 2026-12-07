@@ -35,6 +35,7 @@ enum BrowserMedia {
 
     struct State {
         var browser: Browser
+        var tabKey: String = ""   // Chromium: tab id. Safari: "windowID:tabIndex".
         var site: Site
         var title: String
         var artist: String
@@ -72,10 +73,11 @@ enum BrowserMedia {
     """
 
     /// Finds the best media tab (a playing one first) across running browsers. Call off the main thread.
-    static func poll() -> State? {
+    static func poll(prefer preferTitle: String? = nil) -> State? {
         var fallback: State?
+        var titleMatch: State?
         for b in browsers where isRunning(b.bundle) {
-            for (url, raw) in tabs(in: b) {
+            for (url, key, raw) in tabs(in: b) {
                 guard let site = Site.from(url: url) else { continue }
                 let p = raw.components(separatedBy: sep)
                 guard p.count >= 7 else { continue }
@@ -86,14 +88,16 @@ enum BrowserMedia {
                 } else if !generic.contains(title) {
                     remembered[key] = (title, artist)
                 }
-                let s = State(browser: b, site: site, title: title, artist: artist, playing: p[2] == "playing",
+                let s = State(browser: b, tabKey: key, site: site, title: title, artist: artist, playing: p[2] == "playing",
                               position: Double(p[3]) ?? 0, duration: Double(p[4]) ?? 0,
                               artwork: URL(string: p[5]), adShowing: p[6] == "1")
                 if s.playing { return s }
+                if let t = preferTitle, !t.isEmpty, titleMatch == nil,
+                   s.title.localizedCaseInsensitiveContains(t) || t.localizedCaseInsensitiveContains(s.title) { titleMatch = s }
                 if fallback == nil { fallback = s }
             }
         }
-        return fallback
+        return titleMatch ?? fallback
     }
 
     enum Command { case toggle, next, previous, back10, forward10, skipAd, skipIntro }
@@ -127,18 +131,48 @@ enum BrowserMedia {
         case .skipIntro:
             js = "(document.querySelector('[data-uia=player-skip-intro],[data-uia=player-skip-recap],.atvwebplayersdk-skipelement-button,[aria-label*=Skip]')||{click(){}}).click();"
         }
-        run(js, in: s.browser, matching: s.site)
+        run(js, in: s)
     }
 
     /// Sets the playback position of the tab's video (Netflix disallows seeking from scripts; it's skipped there).
     static func seek(to seconds: Double, in s: State) {
         guard s.site != .netflix else { return }
-        run("var v=document.querySelector('video');if(v){v.currentTime=\(seconds);}", in: s.browser, matching: s.site)
+        run("var v=document.querySelector('video');if(v){v.currentTime=\(seconds);}", in: s)
     }
 
     /// Brings the browser tab to the front.
     static func show(_ s: State) {
         NSRunningApplication.runningApplications(withBundleIdentifier: s.browser.bundle).first?.activate()
+        guard !s.tabKey.isEmpty else { return }
+        let script: String
+        if s.browser.isSafari {
+            let parts = s.tabKey.split(separator: ":")
+            guard parts.count == 2 else { return }
+            script = """
+            tell application "Safari"
+              set w to window id \(parts[0])
+              set current tab of w to tab \(parts[1]) of w
+              set index of w to 1
+            end tell
+            """
+        } else {
+            script = """
+            tell application "\(s.browser.name)"
+              repeat with w in windows
+                set i to 0
+                repeat with t in tabs of w
+                  set i to i + 1
+                  if ((id of t) as string) is "\(s.tabKey)" then
+                    set active tab index of w to i
+                    set index of w to 1
+                    return "ok"
+                  end if
+                end repeat
+              end repeat
+            end tell
+            """
+        }
+        DispatchQueue.global(qos: .userInitiated).async { _ = runScript(script) }
     }
 
     // MARK: AppleScript plumbing
@@ -156,16 +190,19 @@ enum BrowserMedia {
     }
 
     /// Returns (url, js result) for every media tab in the browser.
-    private static func tabs(in b: Browser) -> [(String, String)] {
+    /// (url, tabKey, js result) for every media tab.
+    private static func tabs(in b: Browser) -> [(String, String, String)] {
+        let keyExpr = b.isSafari ? "((id of w) as string) & \":\" & ((index of t) as string)" : "((id of t) as string)"
         let script = """
         set out to ""
         tell application "\(b.name)"
           repeat with w in windows
             repeat with t in tabs of w
               set u to URL of t
+              set k to \(keyExpr)
               if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" then
                 set r to \(exec(b, stateJS))
-                if r is not missing value and r is not "" then set out to out & u & "\(sep)" & r & linefeed
+                if r is not missing value and r is not "" then set out to out & u & "\(sep)" & k & "\(sep)" & r & linefeed
               end if
             end repeat
           end repeat
@@ -180,9 +217,38 @@ enum BrowserMedia {
         }
         return (result ?? "").split(separator: "\n").compactMap { line in
             let parts = line.components(separatedBy: sep)
-            guard parts.count > 1 else { return nil }
-            return (parts[0], parts.dropFirst().joined(separator: sep))
+            guard parts.count > 2 else { return nil }
+            return (parts[0], parts[1], parts.dropFirst(2).joined(separator: sep))
         }
+    }
+
+    /// Runs `js` in exactly the tab the media is in.
+    private static func run(_ js: String, in s: State) {
+        guard !s.tabKey.isEmpty else { run(js, in: s.browser, matching: s.site); return }
+        let script: String
+        if s.browser.isSafari {
+            let parts = s.tabKey.split(separator: ":")
+            guard parts.count == 2 else { return }
+            script = """
+            tell application "Safari"
+              tell tab \(parts[1]) of window id \(parts[0]) to do JavaScript "\(escape(js))"
+            end tell
+            """
+        } else {
+            script = """
+            tell application "\(s.browser.name)"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  if ((id of t) as string) is "\(s.tabKey)" then
+                    execute t javascript "\(escape(js))"
+                    return "ok"
+                  end if
+                end repeat
+              end repeat
+            end tell
+            """
+        }
+        _ = runScript(script)
     }
 
     private static func run(_ js: String, in b: Browser, matching site: Site) {
