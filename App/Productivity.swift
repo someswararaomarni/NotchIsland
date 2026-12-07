@@ -29,7 +29,6 @@ final class CalendarStore: ObservableObject {
     }
 
     private init() {
-        Self.log("init: event=\(EKEventStore.authorizationStatus(for: .event).rawValue) reminder=\(EKEventStore.authorizationStatus(for: .reminder).rawValue)")
         calendarAccess = Self.hasAccess(.event)
         reminderAccess = Self.hasAccess(.reminder)
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -44,22 +43,13 @@ final class CalendarStore: ObservableObject {
     /// macOS won't ask again after a denial; send the person to the right Privacy page instead.
     var calendarDenied: Bool { EKEventStore.authorizationStatus(for: .event) == .denied }
 
-    static func log(_ m: String) {
-        let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/ni-calendar.log")
-        let line = "\(Date()) \(m)\n"
-        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
-        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
-    }
-
     func requestAccess() {
-        Self.log("request: event=\(EKEventStore.authorizationStatus(for: .event).rawValue) reminder=\(EKEventStore.authorizationStatus(for: .reminder).rawValue)")
         if calendarDenied {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
             return
         }
         NSApp.activate(ignoringOtherApps: true)   // background apps must be frontmost for the prompt
-        store.requestFullAccessToEvents { ok, err in
-            Self.log("events granted=\(ok) error=\(String(describing: err))")
+        store.requestFullAccessToEvents { ok, _ in
             DispatchQueue.main.async { self.calendarAccess = ok; self.reload() }
         }
         store.requestFullAccessToReminders { ok, _ in
@@ -97,8 +87,54 @@ final class CalendarStore: ObservableObject {
         reload()
     }
 
-    /// "Lunch with Rita tomorrow 1pm" → event tomorrow 13:00–14:00 titled "Lunch with Rita".
+    struct Draft { var title: String; var start: Date; var end: Date; var hasTime: Bool }
+
+    /// Writable calendars, for the picker.
+    var writableCalendars: [EKCalendar] { store.calendars(for: .event).filter(\.allowsContentModifications) }
+    @Published var chosenCalendarID: String? = UserDefaults.standard.string(forKey: "eventCalendar")
+    var chosenCalendar: EKCalendar? {
+        chosenCalendarID.flatMap { id in writableCalendars.first { $0.calendarIdentifier == id } } ?? store.defaultCalendarForNewEvents
+    }
+    func choose(_ c: EKCalendar) { chosenCalendarID = c.calendarIdentifier; UserDefaults.standard.set(c.calendarIdentifier, forKey: "eventCalendar") }
+
+    /// "Lunch with Rita tomorrow 1pm" → title "Lunch with Rita", tomorrow 13:00–14:00.
+    func parse(_ text: String) -> Draft? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+        let match = detector?.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed))
+        var title = trimmed
+        var start = Calendar.current.date(byAdding: .hour, value: 1, to: Date())!
+        var duration: TimeInterval = 3600
+        if let m = match, let d = m.date {
+            start = d
+            if m.duration > 0 { duration = m.duration }
+            if let r = Range(m.range, in: trimmed) {
+                title = trimmed.replacingCharacters(in: r, with: "")
+                    .replacingOccurrences(of: "  ", with: " ")
+                    .trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+            }
+        }
+        return Draft(title: title.isEmpty ? trimmed : title, start: start, end: start.addingTimeInterval(duration), hasTime: match != nil)
+    }
+
     func addEvent(from text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, calendarAccess, let draft = parse(trimmed) else { return }
+        let e = EKEvent(eventStore: store)
+        e.title = draft.title
+        e.startDate = draft.start
+        e.endDate = draft.end
+        e.calendar = chosenCalendar
+        do {
+            try store.save(e, span: .thisEvent)
+            lastMessage = "Added to \(e.calendar.title): \(draft.title) · \(draft.start.formatted(date: .abbreviated, time: .shortened))"
+            Haptics.tick()
+            reload()
+        } catch { lastMessage = error.localizedDescription }
+    }
+
+    func legacyAddEvent(from text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, calendarAccess else { return }
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)

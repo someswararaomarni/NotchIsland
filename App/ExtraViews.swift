@@ -122,17 +122,30 @@ struct CalendarTab: View {
         } else {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("Add event: \"Lunch with Rita tomorrow 1pm\"", text: $text)
+                    TextField("Add an event, e.g. Lunch with Rita tomorrow 1pm", text: $text)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(Capsule().fill(Color.white.opacity(0.08)))
                         .onSubmit { cal.addEvent(from: text); text = "" }
-                    HStack(spacing: 6) {
-                        Text(cal.accounts.joined(separator: " · ")).font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
-                        Spacer()
-                        Button("Add Google") { CalendarStore.openInternetAccounts() }
-                            .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
+                    if let d = cal.parse(text) {
+                        // Live preview of what Return will create, with the target calendar.
+                        HStack(spacing: 6) {
+                            Image(systemName: "calendar.badge.plus").font(.system(size: 10)).foregroundStyle(Theme.accent)
+                            Text("\(d.title) · \(Self.when(d))").font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Menu {
+                                ForEach(cal.writableCalendars, id: \.calendarIdentifier) { c in
+                                    Button(c.title + " (\(c.source.title))") { cal.choose(c) }
+                                }
+                            } label: {
+                                Text("in \(cal.chosenCalendar?.title ?? "Calendar") ▾").font(.system(size: 10, weight: .semibold))
+                            }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            Text("⏎").font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                        }
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
                     }
                     if !cal.lastMessage.isEmpty {
                         Text(cal.lastMessage).font(.system(size: 10)).foregroundStyle(Theme.green).lineLimit(1)
@@ -167,10 +180,23 @@ struct CalendarTab: View {
                             }
                         }
                     }
+                    Spacer(minLength: 0)
+                    Text("Calendars: " + cal.accounts.joined(separator: ", "))
+                        .font(.system(size: 9)).foregroundStyle(Theme.secondary).lineLimit(2)
+                    Button("Add an account…") { CalendarStore.openInternetAccounts() }
+                        .buttonStyle(.plain).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
                 }
                 .frame(width: 190)
             }
         }
+    }
+
+    static func when(_ d: CalendarStore.Draft) -> String {
+        let cal = Calendar.current
+        let day = cal.isDateInToday(d.start) ? "Today" : cal.isDateInTomorrow(d.start) ? "Tomorrow"
+            : d.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        let t = "\(d.start.formatted(date: .omitted, time: .shortened))–\(d.end.formatted(date: .omitted, time: .shortened))"
+        return d.hasTime ? "\(day) \(t)" : "in 1 hour (\(t))"
     }
 }
 
