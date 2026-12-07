@@ -31,6 +31,8 @@ The island shows running tasks (AI agents, builds, downloads, timers) as a Live 
 
 **Claude Code:** Controls → ⤢ → *Claude Code live activity* → **Set Up**. This adds hooks to `~/.claude/settings.json` (a backup is saved next to it) that post each step to the island. When Claude needs permission the island opens on its card.
 
+**Codex CLI:** progress (commands, edits, approval requests) shows automatically from Codex's session logs in `~/.codex/sessions`. Controls → **Set Up** under "Codex live activity" also adds a `notify` line to `~/.codex/config.toml` (backup kept) for the "finished" signal. Codex approvals are answered in the terminal.
+
 **Anything else:** post JSON to the local server (127.0.0.1 only):
 
 ```bash
@@ -91,6 +93,7 @@ brew install --cask notchisland
 - [ ] Scrolling capture
 - [ ] Phase 3: YouTube / YT Music / Netflix, display brightness + mirror/extend, sounds & haptics
 - [x] Live activities: Claude Code hooks, local activity API, glass UI
+- [x] Codex live activity (session logs + notify)
 - [x] Allow / Deny Claude Code permission requests from the island (PermissionRequest hook)
 - [x] Display controls (brightness built-in + external DDC beta, Mirror/Extend, Night Shift, Dark mode)
 - [x] Live activities: downloads, charging, AirPods, Zoom/Meet calls, Pomodoro, meeting Join alerts

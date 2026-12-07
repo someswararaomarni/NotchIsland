@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         VaultStore.shared.cleanupExpired()
         LocalServer.shared.start()
         SystemActivities.start()
+        CodexWatcher.shared.start()
         _ = CalendarStore.shared
         _ = ClipboardHistory.shared
         // Debug: NI_EDIT=/path/to.png opens the screenshot editor on launch.

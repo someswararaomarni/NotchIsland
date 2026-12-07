@@ -357,6 +357,7 @@ final class LocalServer {
         DispatchQueue.main.async {
             switch path {
             case "/hook/claude": ClaudeHookMapper.handle(json)
+            case "/hook/codex": CodexWatcher.shared.turnComplete(json)
             case "/activity": GenericActivityMapper.handle(json)
             case "/notify":
                 // {"app":"MyApp" or bundle id, "title":"…", "subtitle":"…", "body":"…"}

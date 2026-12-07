@@ -1306,6 +1306,7 @@ struct ControlsTab: View {
             Divider().overlay(Color.white.opacity(0.1))
             HapticsRow()
             ClaudeSetupRow()
+            CodexSetupRow()
         }
         }
     }
