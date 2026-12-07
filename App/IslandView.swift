@@ -717,8 +717,10 @@ struct ActivityCard: View {
                     if let file = activity.fileURL {
                         Button("Open") { NSWorkspace.shared.open(file) }
                             .buttonStyle(PillButtonStyle(fill: .white, fg: .black, height: 26))
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                            .buttonStyle(PillButtonStyle(height: 26))
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+                            Label("Show in Finder", systemImage: "folder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
                     }
                     if let link = activity.link {
                         Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
@@ -751,13 +753,19 @@ struct ActivityCard: View {
                         }
                         .buttonStyle(SecondaryButtonStyle())
                     } else if let bundle = activity.appBundleID {
-                        Button(activity.needsInput ? "Answer in terminal" : "Open") { focus(bundle) }
-                            .buttonStyle(PillButtonStyle(fill: activity.needsInput ? .white : Theme.cardHi,
-                                                         fg: activity.needsInput ? .black : .white, height: 26))
+                        if activity.needsInput {
+                            Button { focus(bundle) } label: { Label("Answer in terminal", systemImage: "terminal") }
+                                .buttonStyle(PillButtonStyle(fill: .white, fg: .black, height: 26))
+                        } else {
+                            Button { focus(bundle) } label: { Label("Open", systemImage: "arrow.up.forward.app") }
+                                .buttonStyle(SecondaryButtonStyle())
+                        }
                     }
                     if !activity.id.hasPrefix(AudioOutputs.suggestPrefix) {
-                        Button("Dismiss") { ActivityCenter.shared.remove(activity.id); onBack() }
-                            .buttonStyle(PillButtonStyle(height: 26))
+                        Button { ActivityCenter.shared.remove(activity.id); onBack() } label: {
+                            Label("Dismiss", systemImage: "xmark")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
                     }
                     Spacer()
                 }
@@ -782,7 +790,10 @@ struct ActivityCard: View {
         if activity.steps.isEmpty { return "…" }
         return "\(activity.steps.filter { $0.state == .done }.count)/\(activity.steps.count)"
     }
-    private var centerLabel: String { activity.progress != nil ? "done" : "steps" }
+    private var centerLabel: String {
+        if activity.finished || activity.steps.isEmpty && activity.progress == nil { return "" }
+        return activity.progress != nil ? "done" : "steps"
+    }
     private var status: (String, Color) {
         if activity.needsInput { return ("Waiting for you", Theme.red) }
         if activity.finished { return ("Finished", Theme.green) }
