@@ -161,6 +161,7 @@ struct IslandView: View {
     @ObservedObject var tint = Tint.shared
     @State private var collapseWork: DispatchWorkItem?
     @State private var breathe = false
+    @Namespace private var artNS
 
     /// Something worth colouring the pill for: media playing or a running task.
     private var isActive: Bool { music.playing || (live.top.map { !$0.finished } ?? false) }
@@ -178,7 +179,9 @@ struct IslandView: View {
 
     private var size: CGSize {
         if state.expanded {
-            return NotchGeometry.expandedSize
+            let now = state.nowContent(live: live, music: music)
+            let route: Route = state.route == .now && now == nil ? .hub : state.route
+            return LivingLayout.size(route: route, now: now)
         }
         // The pill widens when an agent needs you.
         let extra: CGFloat = live.top?.needsInput == true ? 90 : 0
@@ -194,15 +197,12 @@ struct IslandView: View {
     private var island: some View {
         ZStack(alignment: .top) {
             if state.expanded {
-                ExpandedView(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight)
-                    .padding(.top, 0)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
+                LivingExpanded(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight, artNS: artNS)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
                         removal: .opacity.animation(.easeOut(duration: 0.12))))
             } else {
-                CompactView(notchWidth: geometry.notchWidth)
+                CompactView(notchWidth: geometry.notchWidth, artNS: artNS)
                     .frame(height: geometry.notchHeight)
                     .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.15)),
                                             removal: .opacity.animation(.easeOut(duration: 0.08))))
@@ -226,8 +226,8 @@ struct IslandView: View {
                     .opacity(state.expanded ? 1 : 0)
             }
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 26 : 12,
-                                          bottomTrailingRadius: state.expanded ? 26 : 12,
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 34 : 12,
+                                          bottomTrailingRadius: state.expanded ? 34 : 12,
                                           style: .continuous))
         .overlay(alignment: .bottom) {
             // Collapsed + active: a thin glowing light line along the bottom edge, centred.
@@ -269,6 +269,7 @@ struct IslandView: View {
 
 struct CompactView: View {
     let notchWidth: CGFloat
+    var artNS: Namespace.ID
     @ObservedObject var music = MusicController.shared
     @ObservedObject var awake = KeepAwake.shared
     @ObservedObject var vault = VaultStore.shared
@@ -286,6 +287,7 @@ struct CompactView: View {
                         .lineLimit(1)
                 } else if music.playing {
                     Artwork(url: music.artworkURL, size: 22, radius: 6, site: music.site)
+                        .matchedGeometryEffect(id: "art", in: artNS)   // flies into the player when opening
                 } else if awake.isOn {
                     Image(systemName: "cup.and.saucer.fill").foregroundStyle(Theme.orange)
                 }

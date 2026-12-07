@@ -99,6 +99,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.tab = IslandTab.allCases.first { $0.rawValue.lowercased() == t } ?? .music
             state.lastPage = [IslandTab.music: Page.music, .screenshots: .screenshots, .vault: .vault, .controls: .controls, .notifications: .notifications, .calendar: .calendar, .clipboard: .clipboard][state.tab]
             state.setExpanded(true)
+            // Debug: NI_ROUTE=hub | now | <page name> (e.g. Controls)
+            if let r = ProcessInfo.processInfo.environment["NI_ROUTE"] {
+                if r == "hub" { state.route = .hub }
+                else if let p = Page.tools.first(where: { $0.name.lowercased().hasPrefix(r.lowercased()) }) { state.route = .detail(p) }
+            }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in

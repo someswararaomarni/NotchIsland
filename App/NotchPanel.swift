@@ -11,6 +11,7 @@ final class IslandState: ObservableObject {
     @Published var tab: IslandTab = .music
     @Published var focused: IslandTab? = nil   // nil = 4-part grid
     @Published var focusedActivity: String? = nil
+    @Published var route: Route = .now
     var lastPage: Page?
     var onExpandChange: ((Bool) -> Void)?
 
@@ -22,7 +23,7 @@ final class IslandState: ObservableObject {
     func setExpanded(_ value: Bool) {
         guard value != expanded else { return }
         onExpandChange?(value)
-        if value { Haptics.bump() }
+        if value { Haptics.bump(); route = .now }
         withAnimation(Motion.morph) { expanded = value }
     }
 }
@@ -43,7 +44,7 @@ struct NotchGeometry {
         return max(min(menuBar, 32), 24)
     }
     var hasNotch: Bool { screen.safeAreaInsets.top > 0 }
-    static let expandedSize = CGSize(width: 640, height: 236)
+    static let expandedSize = LivingLayout.max
     var collapsedSize: CGSize { CGSize(width: notchWidth + 120, height: notchHeight) }
 }
 
@@ -102,7 +103,9 @@ final class NotchPanel: NSPanel {
         switch e.keyCode {
         case 123: state.navigate(.step(-1))          // ←
         case 124: state.navigate(.step(1))           // →
-        case 53: state.setExpanded(false)            // Esc
+        case 53:                                     // Esc: back from a tool, else close
+            if case .detail = state.route { withAnimation(Motion.morph) { state.route = .hub } }
+            else { state.setExpanded(false) }
         default:
             if let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n) {
                 state.navigate(.jump(n - 1))
