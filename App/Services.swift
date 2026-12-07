@@ -469,15 +469,29 @@ final class MusicController: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refresh() }
     }
 
-    func seek(by delta: Double) {
-        let target = position + (playing ? Date().timeIntervalSince(positionStamp) : 0) + delta
-        NowPlaying.shared.seek(to: min(max(0, target), duration))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+    /// Current position, extrapolated between polls.
+    var livePosition: Double { position + (playing ? Date().timeIntervalSince(positionStamp) : 0) }
+
+    func seek(by delta: Double) { seek(to: livePosition + delta) }
+
+    /// Jump to a time. Browser tabs: set the <video> position in the page (Chrome ignores macOS seek requests).
+    /// Apps: macOS Now Playing seek.
+    func seek(to seconds: Double) {
+        let t = min(max(0, seconds), max(duration, 0))
+        position = t; positionStamp = Date()            // move the bar right away
+        if let b = browser {
+            DispatchQueue.global(qos: .userInitiated).async {
+                BrowserMedia.seek(to: t, in: b)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+            }
+        } else {
+            NowPlaying.shared.seek(to: t)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.refresh() }
+        }
     }
 
     func browserCommand(_ c: BrowserMedia.Command, _ b: BrowserMedia.State? = nil) {
-        // ±10 s works for any source through the system when the bridge is active.
-        if system != nil, c == .back10 || c == .forward10 { seek(by: c == .back10 ? -10 : 10); return }
+        if c == .back10 || c == .forward10 { seek(by: c == .back10 ? -10 : 10); return }
         guard let b = b ?? browser else { return }
         if c == .toggle { playing.toggle() }   // feel instant
         DispatchQueue.global(qos: .userInitiated).async {

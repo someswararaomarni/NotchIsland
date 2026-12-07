@@ -199,46 +199,143 @@ struct NowMusic: View {
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
-        HStack(alignment: .top, spacing: 18) {
-            Artwork(url: music.artworkURL, size: 136, radius: 20, site: music.site)
+        HStack(alignment: .center, spacing: 18) {
+            Artwork(url: music.artworkURL, size: 132, radius: 16, site: music.site)
                 .matchedGeometryEffect(id: "art", in: artNS)
-                .shadow(color: tint.color.opacity(0.35), radius: 18, y: 8)
-                .scaleEffect(music.playing ? 1 : 0.94)
+                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+                .scaleEffect(music.playing ? 1 : 0.93)
                 .animation(.spring(response: 0.5, dampingFraction: 0.7), value: music.playing)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     if let icon = AppIcons.icon(for: music.sourceBundle) {
-                        Image(nsImage: icon).resizable().frame(width: 14, height: 14)
+                        Image(nsImage: icon).resizable().frame(width: 13, height: 13)
                     }
-                    Text(music.app).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                    Text(music.app).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6))
                     Spacer()
-                    if music.playing { Equalizer() }
+                    SourceLinks()
                 }
-                Text(music.title).font(.system(size: 19, weight: .bold)).lineLimit(1).padding(.top, 4)
-                Text(music.artist).font(.system(size: 14)).foregroundStyle(Theme.secondary).lineLimit(1)
-                Spacer(minLength: 6)
-                SongProgress()
-                HStack(spacing: 30) {
+                Text(music.title).font(.system(size: 20, weight: .bold)).lineLimit(1).padding(.top, 6)
+                Text(music.artist).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Spacer(minLength: 8)
+                ScrubBar()
+                HStack(spacing: 0) {
+                    control("gobackward.10", 17) { music.seek(by: -10) }
+                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
                     Spacer()
-                    transport("backward.fill", 18) { music.command("previous track") }
-                    transport(music.playing ? "pause.fill" : "play.fill", 28) { music.command("playpause") }
-                    transport("forward.fill", 18) { music.command("next track") }
+                    control("backward.fill", 20) { music.command("previous track") }
                     Spacer()
+                    control(music.playing ? "pause.fill" : "play.fill", 30) { music.command("playpause") }
+                    Spacer()
+                    control("forward.fill", 20) { music.command("next track") }
+                    Spacer()
+                    control("goforward.10", 17) { music.seek(by: 10) }
+                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
                 }
-                .padding(.top, 4)
-                if music.isBrowser || music.system != nil { BrowserExtras().frame(maxWidth: .infinity) }
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
             }
+        }
+        .background {
+            // Full-bleed blurred artwork wash (clipped by the island's own shape).
+            ZStack {
+                Artwork(url: music.artworkURL, size: 640, radius: 0, site: music.site)
+                    .blur(radius: 60).saturation(1.4).opacity(0.55)
+                LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+            }
+            .padding(-60)
+            .allowsHitTesting(false)
         }
     }
 
-    private func transport(_ icon: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {
+    private func control(_ icon: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tick(); action() } label: {
             Image(systemName: icon).font(.system(size: size, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: size + 16, height: size + 10)
+                .frame(width: size + 18, height: size + 14)
         }
-        .buttonStyle(PressableStyle())
-        .foregroundStyle(.white)
+        .buttonStyle(PlainIconStyle2())
+    }
+}
+
+/// Bigger, round hover target for transport icons.
+struct PlainIconStyle2: ButtonStyle {
+    @State private var hover = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white.opacity(configuration.isPressed ? 0.6 : 1))
+            .background(Circle().fill(.white.opacity(configuration.isPressed ? 0.18 : (hover ? 0.1 : 0))))
+            .scaleEffect(configuration.isPressed ? 0.88 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.55), value: configuration.isPressed)
+            .onHover { hover = $0 }
+    }
+}
+
+/// Small text links for the source: Tab/Open, Skip ad, Skip intro, Next episode.
+struct SourceLinks: View {
+    @ObservedObject var music = MusicController.shared
+    var body: some View {
+        HStack(spacing: 10) {
+            if music.adShowing { link("Skip ad", strong: true) { music.browserCommand(.skipAd) } }
+            if [.netflix, .prime, .hotstar].contains(music.site) {
+                link("Skip intro") { music.browserCommand(.skipIntro) }
+                if music.artist.range(of: #"^(S\d+:)?E\d+"#, options: .regularExpression) != nil {
+                    link("Next episode") { music.browserCommand(.next) }
+                }
+            }
+            if music.isBrowser || music.sourceBundle != nil {
+                link(music.isBrowser ? "Open tab ↗" : "Open ↗") { music.showSource() }
+            }
+            if music.playing { Equalizer() }
+        }
+    }
+    private func link(_ t: String, strong: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); action() } label: {
+            Text(t).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(strong ? Theme.orange : .white.opacity(0.75))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Progress you can drag to seek.
+struct ScrubBar: View {
+    @ObservedObject var music = MusicController.shared
+    @ObservedObject private var tint = Tint.shared
+    @State private var dragging: Double?
+    @State private var hover = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+            let pos = dragging ?? min(music.livePosition, max(music.duration, 0.01))
+            let frac = music.duration > 0 ? pos / music.duration : 0
+            VStack(spacing: 4) {
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule().fill(tint.color).frame(width: max(0, g.size.width * frac))
+                        Circle().fill(.white).frame(width: hover || dragging != nil ? 12 : 0, height: hover || dragging != nil ? 12 : 0)
+                            .offset(x: g.size.width * frac - 6)
+                            .shadow(color: .black.opacity(0.4), radius: 3)
+                    }
+                    .frame(height: hover || dragging != nil ? 6 : 4)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in dragging = min(max(v.location.x / g.size.width, 0), 1) * music.duration }
+                        .onEnded { _ in if let d = dragging { music.seek(to: d); Haptics.tick() }; dragging = nil })
+                    .onHover { h in withAnimation(.spring(response: 0.25)) { hover = h } }
+                }
+                .frame(height: 14)
+                HStack {
+                    Text(SongProgress.time(pos))
+                    Spacer()
+                    Text("-" + SongProgress.time(max(music.duration - pos, 0)))
+                }
+                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .opacity(music.duration > 0 ? 1 : 0)
     }
 }
 

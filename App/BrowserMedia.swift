@@ -130,6 +130,12 @@ enum BrowserMedia {
         run(js, in: s.browser, matching: s.site)
     }
 
+    /// Sets the playback position of the tab's video (Netflix disallows seeking from scripts; it's skipped there).
+    static func seek(to seconds: Double, in s: State) {
+        guard s.site != .netflix else { return }
+        run("var v=document.querySelector('video');if(v){v.currentTime=\(seconds);}", in: s.browser, matching: s.site)
+    }
+
     /// Brings the browser tab to the front.
     static func show(_ s: State) {
         NSRunningApplication.runningApplications(withBundleIdentifier: s.browser.bundle).first?.activate()
