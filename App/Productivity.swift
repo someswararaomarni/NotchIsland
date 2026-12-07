@@ -29,6 +29,7 @@ final class CalendarStore: ObservableObject {
     }
 
     private init() {
+        Self.log("init: event=\(EKEventStore.authorizationStatus(for: .event).rawValue) reminder=\(EKEventStore.authorizationStatus(for: .reminder).rawValue)")
         calendarAccess = Self.hasAccess(.event)
         reminderAccess = Self.hasAccess(.reminder)
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
@@ -43,12 +44,22 @@ final class CalendarStore: ObservableObject {
     /// macOS won't ask again after a denial; send the person to the right Privacy page instead.
     var calendarDenied: Bool { EKEventStore.authorizationStatus(for: .event) == .denied }
 
+    static func log(_ m: String) {
+        let url = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/ni-calendar.log")
+        let line = "\(Date()) \(m)\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close() }
+        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
     func requestAccess() {
+        Self.log("request: event=\(EKEventStore.authorizationStatus(for: .event).rawValue) reminder=\(EKEventStore.authorizationStatus(for: .reminder).rawValue)")
         if calendarDenied {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
             return
         }
-        store.requestFullAccessToEvents { ok, _ in
+        NSApp.activate(ignoringOtherApps: true)   // background apps must be frontmost for the prompt
+        store.requestFullAccessToEvents { ok, err in
+            Self.log("events granted=\(ok) error=\(String(describing: err))")
             DispatchQueue.main.async { self.calendarAccess = ok; self.reload() }
         }
         store.requestFullAccessToReminders { ok, _ in

@@ -58,6 +58,8 @@ targets:
       path: Resources/NotchIsland.entitlements
       properties:
         com.apple.security.automation.apple-events: true
+        com.apple.security.personal-information.calendars: true
+        com.apple.security.device.audio-input: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.notchisland.NotchIsland

@@ -23,13 +23,19 @@ final class ScreenshotStore: ObservableObject {
     static let limit = 20
     @Published private(set) var recent: [URL] = []
     let folder: URL
+    /// Screenshots taken with macOS (⌘⇧3/4/5, Screenshot app), found via Spotlight's "is screen capture" flag.
+    private var systemShots: [(URL, Date)] = []
+    private let query = NSMetadataQuery()
 
     private init() {
         folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Pictures/NotchIsland", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         reload()
+        watchSystemScreenshots()
     }
+
+    func isOwn(_ url: URL) -> Bool { url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL }
 
     func reload() {
         let urls = (try? FileManager.default.contentsOfDirectory(
@@ -38,9 +44,36 @@ final class ScreenshotStore: ObservableObject {
         let dated = pngs.map { url -> (URL, Date) in
             (url, (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast)
         }.sorted { $0.1 > $1.1 }
-        // Keep only the newest 20 on disk.
+        // Keep only the newest 20 of NotchIsland's own captures on disk (never touches macOS screenshots).
         for (old, _) in dated.dropFirst(Self.limit) { try? FileManager.default.removeItem(at: old) }
-        recent = dated.prefix(Self.limit).map(\.0)
+        let system = systemShots.filter { FileManager.default.fileExists(atPath: $0.0.path) && !isOwn($0.0) }
+        recent = (Array(dated.prefix(Self.limit)) + system)
+            .sorted { $0.1 > $1.1 }
+            .prefix(Self.limit).map(\.0)
+    }
+
+    private func watchSystemScreenshots() {
+        query.predicate = NSPredicate(format: "kMDItemIsScreenCapture == 1")
+        query.searchScopes = [NSMetadataQueryUserHomeScope]
+        query.sortDescriptors = [NSSortDescriptor(key: NSMetadataItemFSCreationDateKey, ascending: false)]
+        let update: (Notification) -> Void = { [weak self] _ in self?.collectSystemShots() }
+        NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: query, queue: .main, using: update)
+        NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidUpdate, object: query, queue: .main, using: update)
+        query.start()
+    }
+
+    private func collectSystemShots() {
+        query.disableUpdates()
+        defer { query.enableUpdates() }
+        var out: [(URL, Date)] = []
+        for i in 0..<min(query.resultCount, 60) {
+            guard let item = query.result(at: i) as? NSMetadataItem,
+                  let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
+            let date = item.value(forAttribute: NSMetadataItemFSCreationDateKey) as? Date ?? .distantPast
+            out.append((URL(fileURLWithPath: path), date))
+        }
+        systemShots = out
+        reload()
     }
 
     /// Runs the system `screencapture` tool. Calls back on main when done.
@@ -69,8 +102,11 @@ final class ScreenshotStore: ObservableObject {
         if let img = NSImage(contentsOf: url) { pb.writeObjects([img]) }
     }
 
+    /// NotchIsland's own captures are deleted; macOS screenshots go to the Trash (recoverable).
     func delete(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
+        if isOwn(url) { try? FileManager.default.removeItem(at: url) }
+        else { try? FileManager.default.trashItem(at: url, resultingItemURL: nil) }
+        systemShots.removeAll { $0.0 == url }
         reload()
     }
 }
