@@ -19,6 +19,14 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var up: Double = 0
     @Published private(set) var netHistory: [Double] = []
     @Published private(set) var battery = BatteryInfo()
+    @Published private(set) var cores: [Double] = []            // per-core load 0…1
+    @Published private(set) var memApp: Double = 0
+    @Published private(set) var memWired: Double = 0
+    @Published private(set) var memCompressed: Double = 0
+    @Published private(set) var pressure: Int = 1               // 1 normal, 2 warning, 4 critical
+    struct AppUse: Identifiable, Equatable { let id: String; let name: String; let cpu: Double; let mem: Double; let pid: pid_t; let bundle: URL? }
+    @Published private(set) var topApps: [AppUse] = []
+    private var tick = 0
 
     private var timer: Timer?
     private var watchers = 0
@@ -38,8 +46,15 @@ final class SystemMonitor: ObservableObject {
     }
 
     func sample() {
-        if let c = Self.cpuUsage(&lastTicks) { cpu = c; push(&cpuHistory, c) }
-        if let m = Self.memoryUsed() { memUsed = m; push(&memHistory, m / memTotal) }
+        if let (c, per) = Self.cpuUsage(&lastTicks) { cpu = c; cores = per; push(&cpuHistory, c) }
+        if let m = Self.memory() {
+            memApp = m.app; memWired = m.wired; memCompressed = m.compressed
+            memUsed = m.app + m.wired + m.compressed; push(&memHistory, memUsed / memTotal)
+        }
+        var level: Int32 = 1; var sz = MemoryLayout<Int32>.size
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &sz, nil, 0) == 0 { pressure = Int(level) }
+        tick += 1
+        if tick % 2 == 1 { Self.readTopApps { [weak self] list in self?.topApps = list } }   // every 3 s
         let (rx, tx) = Self.networkBytes()
         let now = Date()
         if let (prx, ptx, t) = lastNet {
@@ -56,7 +71,7 @@ final class SystemMonitor: ObservableObject {
     }
 
     // CPU: busy share of all cores since the last sample.
-    private static func cpuUsage(_ last: inout [UInt32]?) -> Double? {
+    private static func cpuUsage(_ last: inout [UInt32]?) -> (Double, [Double])? {
         var count: natural_t = 0
         var info: processor_info_array_t?
         var infoCount: mach_msg_type_number_t = 0
@@ -70,17 +85,19 @@ final class SystemMonitor: ObservableObject {
         defer { last = ticks }
         guard let prev = last, prev.count == ticks.count else { return nil }
         var busy: UInt64 = 0, total: UInt64 = 0
+        var per: [Double] = []
         for i in 0..<Int(count) {
             let b = i * Int(CPU_STATE_MAX)
             let d = (0..<Int(CPU_STATE_MAX)).map { UInt64(ticks[b + $0] &- prev[b + $0]) }
-            busy += d[Int(CPU_STATE_USER)] + d[Int(CPU_STATE_SYSTEM)] + d[Int(CPU_STATE_NICE)]
-            total += d.reduce(0, +)
+            let cb = d[Int(CPU_STATE_USER)] + d[Int(CPU_STATE_SYSTEM)] + d[Int(CPU_STATE_NICE)], ct = d.reduce(0, +)
+            busy += cb; total += ct
+            per.append(ct > 0 ? Double(cb) / Double(ct) : 0)
         }
-        return total > 0 ? Double(busy) / Double(total) : nil
+        return total > 0 ? (Double(busy) / Double(total), per) : nil
     }
 
-    // Memory "used" like Activity Monitor: app + wired + compressed.
-    private static func memoryUsed() -> Double? {
+    // Memory like Activity Monitor: app + wired + compressed.
+    private static func memory() -> (app: Double, wired: Double, compressed: Double)? {
         var stats = vm_statistics64()
         var size = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let r = withUnsafeMutablePointer(to: &stats) {
@@ -88,8 +105,40 @@ final class SystemMonitor: ObservableObject {
         }
         guard r == KERN_SUCCESS else { return nil }
         let page = Double(vm_kernel_page_size)
-        let app = Double(stats.internal_page_count) - Double(stats.purgeable_count)
-        return (app + Double(stats.wire_count) + Double(stats.compressor_page_count)) * page
+        return ((Double(stats.internal_page_count) - Double(stats.purgeable_count)) * page,
+                Double(stats.wire_count) * page, Double(stats.compressor_page_count) * page)
+    }
+
+    /// Apps using the most CPU, with helper processes counted towards their app (one `ps` call, off the main thread).
+    static func readTopApps(_ done: @escaping ([AppUse]) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/ps")
+            p.arguments = ["-Axo", "pid=,pcpu=,rss=,comm="]
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+            guard (try? p.run()) != nil else { return }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+            var agg: [String: (cpu: Double, mem: Double, pid: pid_t, url: URL?)] = [:]
+            for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
+                let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
+                guard f.count == 4, let pid = pid_t(f[0]), let cpu = Double(f[1]), let rss = Double(f[2]) else { continue }
+                let path = String(f[3])
+                guard let r = path.range(of: ".app/") else { continue }            // apps only, not system daemons
+                let appPath = String(path[..<r.lowerBound]) + ".app"
+                let name = (appPath as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
+                var e = agg[appPath] ?? (0, 0, pid, URL(fileURLWithPath: appPath))
+                e.cpu += cpu; e.mem += rss * 1024
+                if !path.contains("Helper") { e.pid = pid }
+                agg[appPath] = e
+                _ = name
+            }
+            let list = agg.map { k, v in
+                AppUse(id: k, name: (k as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""),
+                       cpu: v.cpu, mem: v.mem, pid: v.pid, bundle: v.url)
+            }
+            .filter { !$0.name.hasPrefix("NotchIsland") }
+            .sorted { $0.cpu > $1.cpu }
+            DispatchQueue.main.async { done(Array(list.prefix(4))) }
+        }
     }
 
     private static func networkBytes() -> (UInt64, UInt64) {
@@ -210,88 +259,215 @@ struct SystemPage: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                card("CPU", "cpu", String(format: "%.0f%%", m.cpu * 100), sub: "\(ProcessInfo.processInfo.activeProcessorCount) cores",
-                     history: m.cpuHistory, color: Color(red: 0.35, green: 0.78, blue: 0.98), max: 1)
-                card("Memory", "memorychip", Fmt.bytes(m.memUsed), sub: "of \(Fmt.bytes(m.memTotal))",
-                     history: m.memHistory, color: pressureColor, max: 1)
-                card("Network", "arrow.up.arrow.down", "↓ " + Fmt.rate(m.down), sub: "↑ " + Fmt.rate(m.up),
-                     history: m.netHistory, color: Color(red: 0.75, green: 0.35, blue: 0.95), max: nil)
+            batteryHero
+            HStack(alignment: .top, spacing: 8) {
+                cpuTile.frame(width: 136)
+                memTile.frame(width: 136)
+                netTile.frame(width: 136)
+                appsTile.frame(maxWidth: .infinity)
             }
-            batteryCard
+            .frame(height: 104)
         }
         .onAppear { m.watch() }
         .onDisappear { m.unwatch() }
     }
 
-    private var pressureColor: Color {
-        let r = m.memUsed / m.memTotal
-        return r > 0.9 ? Theme.red : (r > 0.75 ? Theme.orange : Theme.green)
-    }
+    // MARK: Battery hero
 
-    private func card(_ title: String, _ icon: String, _ value: String, sub: String, history: [Double], color: Color, max: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
-                Text(title.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
-            }
-            Text(value).font(.system(size: 18 * Appearance.shared.textScale, weight: .bold)).monospacedDigit()
-                .foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-                .contentTransition(.numericText()).animation(.easeOut(duration: 0.3), value: value)
-            Text(sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
-            Spark(values: history, color: color, max: max).frame(height: 26)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassTile(tint: nil, radius: 12))
-    }
-
-    private var batteryCard: some View {
+    private var batteryColor: Color {
         let b = m.battery
-        let color: Color = b.onAC ? (b.slowCharger ? Theme.orange : Theme.green) : (b.percent <= 20 ? Theme.red : (b.percent <= 40 ? Theme.orange : Theme.green))
-        return HStack(alignment: .center, spacing: 14) {
+        if b.onAC { return b.slowCharger ? Theme.orange : Theme.green }
+        return b.percent <= 20 ? Theme.red : (b.percent <= 40 ? Theme.orange : Theme.green)
+    }
+
+    private var batteryHero: some View {
+        let b = m.battery, color = batteryColor
+        return HStack(spacing: 14) {
             LiquidBattery(level: Double(b.percent) / 100, color: color, charging: b.charging)
-                .frame(width: 74, height: 40)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(b.present ? "\(b.percent)%" : "No battery").font(.system(size: 20 * Appearance.shared.textScale, weight: .bold)).monospacedDigit()
+                .frame(width: 84, height: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(b.present ? "\(b.percent)%" : "No battery").font(.system(size: 22 * Appearance.shared.textScale, weight: .bold)).monospacedDigit()
                         .contentTransition(.numericText()).animation(.easeOut, value: b.percent)
                     Text(b.charging ? "Charging" : (b.onAC ? (b.percent >= 99 ? "Full" : "On power") : "On battery"))
                         .font(Theme.md(.semibold)).foregroundStyle(color)
+                    if let t = b.timeLine { Text(b.charging ? t.replacingOccurrences(of: "Full in", with: "full in") : t).font(Theme.sm()).foregroundStyle(Theme.ink2) }
+                    Spacer(minLength: 0)
                     if b.onAC, b.slowCharger, let w = b.adapterWatts {
                         Label("Slow charger · \(w) W", systemImage: "tortoise.fill").font(Theme.sm(.semibold)).foregroundStyle(Theme.orange)
                     }
                 }
-                Text(b.onAC ? (b.chargerLine ?? "On power") : (b.timeLine ?? "Estimating time left…"))
-                    .font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
-                HStack(spacing: 6) {
-                    if b.onAC, let t = b.timeLine { stat("clock", t) }
-                    if let d = b.drawWatts { stat("bolt.horizontal", String(format: "Using %.1f W", d)) }
-                    if let h = b.health { stat("heart.fill", "Health \(h)%", h < 80 ? Theme.orange : nil) }
-                    if let c = b.cycles { stat("arrow.triangle.2.circlepath", "\(c) cycles") }
-                    if let t = b.temperature { stat("thermometer.medium", String(format: "%.0f°C", t), t > 40 ? Theme.orange : nil) }
+                // power flow
+                HStack(spacing: 8) {
+                    if b.onAC {
+                        Label(b.adapterWatts.map { "\($0) W charger" } ?? "Charger", systemImage: "powerplug.portrait.fill")
+                        FlowLine(color: color, active: b.charging)
+                        Text(b.chargingWatts.map { "\(Int($0.rounded())) W in" } ?? (b.notChargingReason ?? (b.percent >= 99 ? "Full" : "Not charging")))
+                            .font(Theme.sm(.semibold)).foregroundStyle(Theme.ink)
+                        FlowLine(color: color, active: b.charging)
+                        Label("Battery", systemImage: "battery.100.bolt")
+                    } else {
+                        Label("Battery", systemImage: "battery.75")
+                        FlowLine(color: color, active: true)
+                        Text(b.drawWatts.map { String(format: "%.1f W", $0) } ?? "…").font(Theme.sm(.semibold)).foregroundStyle(Theme.ink)
+                        FlowLine(color: color, active: true)
+                        Label("Mac", systemImage: "laptopcomputer")
+                    }
                 }
-            }
-            Spacer(minLength: 0)
-            if let name = b.adapterName, b.onAC {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Image(systemName: "powerplug.portrait.fill").font(.system(size: 14)).foregroundStyle(color)
-                    Text(name).font(.system(size: 9.5)).foregroundStyle(Theme.ink3).multilineTextAlignment(.trailing).lineLimit(2)
+                .font(Theme.sm()).foregroundStyle(Theme.ink2).labelStyle(.titleAndIcon)
+                HStack(spacing: 5) {
+                    if let h = b.health { chip("heart.fill", "Health \(h)%", h < 80 ? Theme.orange : nil) }
+                    if let c = b.cycles { chip("arrow.triangle.2.circlepath", "\(c) cycles") }
+                    if let r = b.notChargingReason { chip("shield.lefthalf.filled", r) }
+                    if let name = b.adapterName, b.onAC { chip("powerplug", name) }
                 }
-                .frame(maxWidth: 110, alignment: .trailing)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassTile(tint: b.charging ? color : nil, radius: 12))
-        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: b.onAC)
+        .background(GlassTile(tint: b.charging || (!b.onAC && b.percent <= 20) ? color : nil, radius: 12))
+        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: b.onAC)
     }
 
-    private func stat(_ icon: String, _ text: String, _ color: Color? = nil) -> some View {
+    // MARK: Tiles
+
+    private func header(_ icon: String, _ t: String, _ c: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(c)
+            Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+        }
+    }
+    private func value(_ t: String) -> some View {
+        Text(t).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            .contentTransition(.numericText()).animation(.easeOut(duration: 0.3), value: t)
+    }
+    private func tile<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 3) { c() }
+            .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(GlassTile(tint: nil, radius: 10))
+    }
+
+    private var cpuTile: some View {
+        let blue = Color(red: 0.35, green: 0.78, blue: 0.98)
+        return tile {
+            header("cpu", "CPU", blue)
+            value(String(format: "%.0f%%", m.cpu * 100))
+            Text("\(m.cores.count) cores").font(Theme.sm()).foregroundStyle(Theme.ink2)
+            Spacer(minLength: 2)
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(Array(m.cores.enumerated()), id: \.offset) { _, c in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(LinearGradient(colors: [c > 0.75 ? Theme.orange : blue, (c > 0.75 ? Theme.orange : blue).opacity(0.35)], startPoint: .top, endPoint: .bottom))
+                        .frame(height: max(2, 26 * c))
+                }
+            }
+            .frame(height: 26, alignment: .bottom)
+            .animation(.spring(response: 0.5, dampingFraction: 0.8), value: m.cores)
+        }
+    }
+
+    private var memTile: some View {
+        let t = m.memTotal
+        let pc: (String, Color) = m.pressure >= 4 ? ("critical", Theme.red) : (m.pressure >= 2 ? ("high", Theme.orange) : ("normal", Theme.green))
+        return tile {
+            header("memorychip", "Memory", pc.1)
+            value(Fmt.bytes(m.memUsed))
+            (Text("of \(Fmt.bytes(t)) · ") + Text(pc.0).foregroundStyle(pc.1)).font(Theme.sm()).foregroundStyle(Theme.ink2)
+            Spacer(minLength: 2)
+            GeometryReader { g in
+                HStack(spacing: 1) {
+                    Rectangle().fill(Theme.orange).frame(width: g.size.width * m.memApp / t)
+                    Rectangle().fill(Color(red: 0.75, green: 0.35, blue: 0.95)).frame(width: g.size.width * m.memWired / t)
+                    Rectangle().fill(Color(red: 0.35, green: 0.78, blue: 0.98)).frame(width: g.size.width * m.memCompressed / t)
+                    Rectangle().fill(Color.white.opacity(0.1))
+                }
+                .clipShape(Capsule())
+                .animation(.easeOut(duration: 0.5), value: m.memUsed)
+            }
+            .frame(height: 7)
+            Text("apps · wired · compressed").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+        }
+    }
+
+    private var netTile: some View {
+        let purple = Color(red: 0.75, green: 0.35, blue: 0.95)
+        return tile {
+            header("arrow.up.arrow.down", "Network", purple)
+            value("↓ " + Fmt.rate(m.down))
+            Text("↑ " + Fmt.rate(m.up)).font(Theme.sm()).foregroundStyle(Theme.ink2)
+            Spacer(minLength: 2)
+            Spark(values: m.netHistory, color: purple, max: nil).frame(height: 26)
+        }
+    }
+
+    private var appsTile: some View {
+        tile {
+            header("flame.fill", "Top apps", Theme.orange)
+            if m.topApps.isEmpty {
+                Text("Measuring…").font(Theme.sm()).foregroundStyle(Theme.ink3).padding(.top, 4)
+            }
+            ForEach(m.topApps.prefix(3)) { a in AppUseRow(app: a) }
+        }
+    }
+
+    private func chip(_ icon: String, _ text: String, _ color: Color? = nil) -> some View {
         Label(text, systemImage: icon).font(.system(size: 10, weight: .medium)).lineLimit(1)
             .foregroundStyle(color ?? Theme.ink2)
             .padding(.horizontal, 6).frame(height: 18)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.07)))
+    }
+}
+
+/// A top-app row: icon, name, CPU bar and %, Quit on hover.
+struct AppUseRow: View {
+    let app: SystemMonitor.AppUse
+    @State private var hover = false
+    var body: some View {
+        HStack(spacing: 6) {
+            Group {
+                if let u = app.bundle { Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable() }
+                else { RoundedRectangle(cornerRadius: 3).fill(Theme.btnSec) }
+            }
+            .frame(width: 15, height: 15)
+            Text(app.name).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+            Spacer(minLength: 2)
+            if hover {
+                Button("Quit") {
+                    NSRunningApplication(processIdentifier: app.pid)?.terminate()
+                    Haptics.tick()
+                }
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.red)
+            } else {
+                Text(String(format: "%.0f%%", app.cpu)).font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundStyle(app.cpu > 60 ? Theme.orange : Theme.ink2)
+            }
+        }
+        .frame(height: 19)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .help("\(app.name): \(Int(app.cpu))% CPU · \(Fmt.bytes(app.mem))")
+    }
+}
+
+/// A short animated line that shows power moving from left to right.
+struct FlowLine: View {
+    var color: Color
+    var active: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active)) { ctx in
+            let p = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(color.opacity(0.18))
+                    if active {
+                        Capsule().fill(LinearGradient(colors: [.clear, color, .clear], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: g.size.width * 0.45)
+                            .offset(x: g.size.width * (CGFloat(p) * 1.45 - 0.45))
+                    }
+                }
+                .clipShape(Capsule())
+            }
+        }
+        .frame(minWidth: 24, maxWidth: 70).frame(height: 2.5)
     }
 }
 
