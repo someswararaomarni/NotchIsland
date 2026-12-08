@@ -283,7 +283,12 @@ struct IslandView: View {
             } else {
                 // Debug: NI_PIN=1 keeps the island open (for screenshots).
                 guard ProcessInfo.processInfo.environment["NI_PIN"] == nil else { return }
-                let work = DispatchWorkItem { state.setExpanded(false) }
+                let work = DispatchWorkItem {
+                    // Typing hides the cursor, which macOS reports as the mouse leaving: stay open while a text field has focus.
+                    // (Clicking elsewhere or Esc still closes it.)
+                    if state.isTyping?() == true { return }
+                    state.setExpanded(false)
+                }
                 collapseWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
             }

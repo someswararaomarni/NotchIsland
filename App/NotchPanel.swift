@@ -16,6 +16,7 @@ final class IslandState: ObservableObject {
     @Published var dropping = false
     var lastPage: Page?
     var onExpandChange: ((Bool) -> Void)?
+    var isTyping: (() -> Bool)?
 
     /// Page navigation requests from mouse wheel / keyboard: +1, -1, or a direct index (jump).
     enum Nav: Equatable { case step(Int), jump(Int) }
@@ -76,6 +77,10 @@ final class NotchPanel: NSPanel {
         host.registerForDraggedTypes([.fileURL])
         contentView = host
         state.onExpandChange = { [weak self] expanded in self?.resize(expanded: expanded) }
+        state.isTyping = { [weak self] in
+            guard let self else { return false }
+            return self.isKeyWindow && self.firstResponder is NSTextView
+        }
         reposition()
         if ProcessInfo.processInfo.environment["NI_DROP"] != nil {   // debug: show the Vault drop zone
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self.dragEntered() }
