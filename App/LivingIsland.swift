@@ -28,7 +28,7 @@ enum LivingLayout {
             }
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
         case .detail(.music): return CGSize(width: 680, height: 210)
-        case .detail(.focus): return CGSize(width: 680, height: 206)
+        case .detail(.focus): return CGSize(width: 680, height: 226)
         case .detail(.controls) where ControlsNav.shared.settings: return CGSize(width: 680, height: 296)
         case .detail(.controls): return CGSize(width: 680, height: 176 + CGFloat(Swift.max(0, DisplayController.shared.screens.count - 1)) * 40)
         case .detail: return CGSize(width: 680, height: 280)
@@ -863,7 +863,7 @@ struct FocusPage: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 140, line: 10) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 132, line: 10) {
                 VStack(spacing: 3) {
                     Text(time).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
@@ -928,7 +928,6 @@ struct FocusPage: View {
                     Text("4 rounds").font(Theme.sm()).foregroundStyle(Theme.ink3)
                 }
             }
-            .frame(height: 140)
         }
         .onAppear { custom = !presets.contains(p.focusMinutes) }
     }
