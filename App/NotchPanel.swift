@@ -82,6 +82,9 @@ final class NotchPanel: NSPanel {
             if let files = ProcessInfo.processInfo.environment["NI_DROP_FILES"] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                     self.dropped(files.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
+                    if ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.state.setExpanded(true) }
+                    }
                 }
             }
         }

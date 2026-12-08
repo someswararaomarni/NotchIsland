@@ -21,6 +21,7 @@ enum LivingLayout {
         case .now:
             switch now {
             case .activity(let a):
+                if a.id == "vault-add" { return CGSize(width: 680, height: 160) }
                 if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil || a.steps.count > 1 ? 200 : 178) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: 210)
@@ -79,7 +80,8 @@ struct LivingExpanded: View {
                     switch now {
                     case .activity(let a):
                         StackedNow(current: a.id) {
-                            if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
+                            if a.id == "vault-add" { VaultAddCard(activity: a) { go(.detail(.vault)) } }
+                            else if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
                         }
                     case .music: StackedNow(current: "music") { NowMusic(artNS: artNS, showDetails: true) }
                     case nil: Hub(go: go)

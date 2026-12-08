@@ -118,6 +118,9 @@ final class VaultStore: ObservableObject {
     static let lifetime: TimeInterval = 24 * 60 * 60
     @Published private(set) var files: [URL] = []
     @Published private(set) var createdAt: Date?
+    /// Files from the latest drop on the notch (for the "Added to Vault" card).
+    @Published private(set) var lastAdded: [URL] = []
+    @Published private(set) var lastAddedBytes: Int64 = 0
     let folder: URL
     private let stampFile: URL
     private var timer: Timer?
@@ -176,7 +179,9 @@ final class VaultStore: ObservableObject {
         a.progress = 0
         ActivityCenter.shared.upsert(a)
         let folder = self.folder
+        lastAdded = []
         DispatchQueue.global(qos: .userInitiated).async {
+            var dests: [URL] = []
             let sizes = urls.map { Self.size(of: $0) }
             let total = max(sizes.reduce(0, +), 1)
             var copied: Int64 = 0, added = 0
@@ -187,20 +192,22 @@ final class VaultStore: ObservableObject {
                     dest = folder.appendingPathComponent("\(src.deletingPathExtension().lastPathComponent) \(n)" + (src.pathExtension.isEmpty ? "" : ".\(src.pathExtension)"))
                     n += 1
                 }
-                if (try? FileManager.default.copyItem(at: src, to: dest)) != nil { added += 1 }
+                if (try? FileManager.default.copyItem(at: src, to: dest)) != nil { added += 1; dests.append(dest) }
                 copied += sizes[i]
                 let p = Double(copied) / Double(total), name = src.lastPathComponent
                 DispatchQueue.main.async { ActivityCenter.shared.update(id) { $0.progress = p; $0.subtitle = name } }
             }
             DispatchQueue.main.async {
                 self.reload()
+                self.lastAdded = dests
+                self.lastAddedBytes = total
                 var done = LiveActivity(id: id, kind: .custom,
                                         title: added == urls.count ? "Added to Vault" : "Added \(added) of \(urls.count)",
                                         subtitle: "\(names) · clears in \(VaultTab.format(self.remaining))",
                                         icon: "checkmark", color: Theme.green)
                 done.progress = 1
                 done.finished = true
-                SystemActivities.flash(done, seconds: 4)
+                SystemActivities.flash(done, seconds: 5)
             }
         }
     }

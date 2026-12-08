@@ -305,3 +305,90 @@ struct VaultDropZone: View {
         .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { pulse = true } }
     }
 }
+
+/// Now card for files dropped on the notch: copying (ring fills around the file icon) → Added.
+struct VaultAddCard: View {
+    let activity: LiveActivity
+    var openVault: () -> Void
+    @ObservedObject var vault = VaultStore.shared
+    @ObservedObject private var tint = Tint.shared
+    @State private var pop = false
+
+    private var done: Bool { activity.finished }
+    private var accent: Color { done ? Theme.green : Color(red: 0.39, green: 0.82, blue: 1) }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            ZStack {
+                ProgressRing(progress: activity.progress ?? 0, color: accent, size: 92, line: 5) {
+                    ZStack {
+                        if let f = vault.lastAdded.first {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: f.path)).resizable().interpolation(.high)
+                                .frame(width: 46, height: 46)
+                        } else {
+                            Image(systemName: "doc.fill").font(.system(size: 30)).foregroundStyle(Theme.ink2)
+                        }
+                        if done {
+                            Image(systemName: "checkmark.circle.fill").font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(.white, Theme.green)
+                                .offset(x: 22, y: 20)
+                                .scaleEffect(pop ? 1 : 0.2).opacity(pop ? 1 : 0)
+                        }
+                    }
+                }
+            }
+            .frame(width: 112, height: 112)
+            .background(GlassTile(tint: accent, radius: 20))
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text(done ? "Added to Vault" : "Adding to Vault…")
+                        .font(.system(size: 17 * Appearance.shared.textScale, weight: .bold))
+                    Spacer()
+                    Text(done ? "Clears in \(VaultTab.format(vault.remaining))" : "\(Int((activity.progress ?? 0) * 100))%")
+                        .font(Theme.sm(.semibold)).monospacedDigit()
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(accent.opacity(0.16), in: Capsule()).foregroundStyle(accent)
+                }
+                Text(detail).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
+                if !done {
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.ink.opacity(0.1))
+                            Capsule().fill(accent).frame(width: g.size.width * (activity.progress ?? 0))
+                        }
+                    }
+                    .frame(height: 4)
+                    .animation(.easeOut(duration: 0.25), value: activity.progress)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Button { openVault() } label: { Label("Open Vault", systemImage: "tray.full") }
+                        .buttonStyle(PillButtonStyle(fill: tint.color, height: 26))
+                    if let f = vault.lastAdded.first {
+                        Button { NSWorkspace.shared.activateFileViewerSelecting(vault.lastAdded.isEmpty ? [f] : vault.lastAdded) } label: {
+                            Label("Show in Finder", systemImage: "folder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                    Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
+                        .buttonStyle(SecondaryButtonStyle())
+                    Spacer()
+                }
+            }
+            .frame(height: 112)
+        }
+        .onChange(of: done) { _, d in if d { withAnimation(.spring(response: 0.4, dampingFraction: 0.5)) { pop = true } } }
+        .onAppear { if done { withAnimation(.spring(response: 0.4, dampingFraction: 0.5)) { pop = true } } }
+    }
+
+    private var detail: String {
+        let size = ByteCountFormatter.string(fromByteCount: vault.lastAddedBytes, countStyle: .file)
+        if done {
+            let n = vault.lastAdded.count
+            let name = n == 1 ? vault.lastAdded[0].lastPathComponent : "\(n) files"
+            return "\(name) · \(size) · \(vault.files.count) in Vault"
+        }
+        return activity.subtitle
+    }
+}
