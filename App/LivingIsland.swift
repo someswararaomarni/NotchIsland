@@ -23,7 +23,7 @@ enum LivingLayout {
             case .activity(let a):
                 if a.id == "vault-add" { return CGSize(width: 680, height: 160) }
                 if a.permissionPending, let ap = a.approval {
-                    return CGSize(width: 680, height: ap.kind == .command ? 222 : 286)
+                    return CGSize(width: 680, height: ap.kind == .command ? 236 : 292)
                 }
                 if a.kind == .agent { return CGSize(width: 680, height: 236) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)

@@ -123,41 +123,83 @@ struct ApprovalCard: View {
             TextField(ap.kind == .plan ? "What should Claude change in the plan?" : "Tell Claude what to do instead…", text: $note)
                 .textFieldStyle(.plain).font(Theme.md(.regular)).focused($focus)
                 .onSubmit { answer(.deny(note)) }
+            Button { answer(.deny(note)) } label: {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)).foregroundStyle(note.isEmpty ? Theme.ink3 : accent)
+            }
+            .buttonStyle(.plain).disabled(note.isEmpty)
         }
         .padding(.horizontal, 10).frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(accent.opacity(0.5)))
     }
 
+    /// Design J: one Allow button plus one-tap reasons to say no (Claude gets the reason and tries again).
     private var actions: some View {
-        HStack(spacing: 8) {
-            if ap.kind == .plan {
-                Button { answer(.allow) } label: { Label("Approve plan", systemImage: "checkmark") }
-                    .buttonStyle(PillButtonStyle(fill: accent, height: 28)).keyboardShortcut(.defaultAction)
-                Button { toggleNote() } label: { Label(noting ? "Send back" : "Send back…", systemImage: "arrow.uturn.backward") }
-                    .buttonStyle(SecondaryButtonStyle())
-            } else {
-                Button { answer(.allow) } label: { Label(ap.kind == .edit ? "Allow edit" : "Allow", systemImage: "checkmark") }
-                    .buttonStyle(PillButtonStyle(fill: accent, height: 28)).keyboardShortcut(.defaultAction)
-                if ap.canAlwaysAllow {
-                    Button { answer(.allowAlways) } label: { Label("Always allow", systemImage: "checkmark.seal") }
-                        .buttonStyle(SecondaryButtonStyle())
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Button { answer(.allow) } label: {
+                    Label(ap.kind == .plan ? "Approve plan" : (ap.kind == .edit ? "Allow edit" : "Allow"), systemImage: "checkmark")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .padding(.horizontal, 15).frame(height: 30)
+                        .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.78)], startPoint: .top, endPoint: .bottom)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25)))
+                        .shadow(color: accent.opacity(0.5), radius: 8, y: 2)
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(PressableStyle()).keyboardShortcut(.defaultAction)
+                if ap.canAlwaysAllow, ap.kind != .plan {
+                    chip("Always allow", icon: "checkmark.seal", filled: true) { answer(.allowAlways) }
                         .help("Like \"Yes, and don't ask again\" in the terminal")
                 }
-                Button { noting ? answer(.deny(note)) : answer(.deny(nil)) } label: { Label(noting ? "Deny with note" : "Deny", systemImage: "xmark") }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button { toggleNote() } label: { Image(systemName: "text.bubble") }
-                    .buttonStyle(SecondaryButtonStyle()).help("Deny and tell Claude what to do instead")
+                ForEach(reasons, id: \.self) { r in chip(r) { answer(.deny(r)) } }
+                chip(noting ? "Cancel" : "Type…", icon: noting ? "xmark" : "square.and.pencil", dashed: true) { toggleNote() }
+                Spacer(minLength: 0)
+                if let b = activity.appBundleID {
+                    Button {
+                        ActivityCenter.shared.answer(activity.id, .terminal)
+                        NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                    } label: { Image(systemName: "terminal") }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
+                    .help("Answer in the terminal instead")
+                }
             }
-            Spacer()
-            if let b = activity.appBundleID {
-                Button {
-                    ActivityCenter.shared.answer(activity.id, .terminal)
-                    NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
-                } label: { Label("Terminal", systemImage: "terminal") }
-                .buttonStyle(.plain).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2)
+            if !noting {
+                Button { answer(.deny(nil)) } label: {
+                    Text("Deny · Esc").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.red.opacity(0.85))
+                }
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
             }
         }
+    }
+
+    /// Ready-made reasons that fit what Claude is asking for.
+    private var reasons: [String] {
+        let cmd = (ap.command ?? "").lowercased()
+        switch ap.kind {
+        case .command:
+            if cmd.contains("git push") { return ["Push to a branch", "Run tests first"] }
+            if cmd.contains("rm ") || cmd.contains("delete") { return ["Don't delete that", "Explain first"] }
+            if cmd.contains("install") || cmd.contains("brew") || cmd.contains("npm i") { return ["Don't install that", "Not now"] }
+            return ["Explain first", "Not now"]
+        case .edit: return ["Smaller change", "Don't touch this file"]
+        case .plan: return ["Simplify it", "Add tests", "Ask me first"]
+        case .other: return ["Not now", "Explain first"]
+        }
+    }
+
+    private func chip(_ t: String, icon: String? = nil, filled: Bool = false, dashed: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
+                Text(t).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+            }
+            .padding(.horizontal, 11).frame(height: 28)
+            .foregroundStyle(dashed ? Theme.ink2 : Theme.ink)
+            .background(Capsule().fill(Color.white.opacity(filled ? 0.13 : (dashed ? 0.04 : 0.08))))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 3] : [])))
+            .fixedSize()
+        }
+        .buttonStyle(PressableStyle())
     }
 
     private func toggleNote() {
