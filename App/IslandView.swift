@@ -497,6 +497,11 @@ struct ActivityCard: View {
                         Button { CalendarStore.shared.snooze(activity.id) } label: { Label("Snooze 5 min", systemImage: "zzz") }
                             .buttonStyle(SecondaryButtonStyle())
                     }
+                    if activity.id == Updater.activityID {
+                        Button { Updater.shared.checkNow() } label: { Label("Update", systemImage: "arrow.down.circle.fill") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.accent, height: 26))
+                        Button("Later") { Updater.shared.later() }.buttonStyle(SecondaryButtonStyle())
+                    }
                     if activity.id == Pomodoro.activityID {
                         PomodoroButtons()
                     }
@@ -1082,6 +1087,7 @@ struct ControlsTab: View {
                 }
             }
             Divider().overlay(Color.white.opacity(0.1))
+            UpdatesRow()
             LoginItemRow()
             HapticsRow()
             ClaudeSetupRow()

@@ -34,6 +34,47 @@ if [ -n "${NOTARIZED:-}" ]; then xcrun notarytool submit "$DMG" --keychain-profi
 
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
 
+# In-app updates (Sparkle): sign the zip with the EdDSA key in the login keychain and publish appcast.xml.
+SIGN=.sparkle-tools/sign_update
+if [ ! -x "$SIGN" ]; then
+  echo "Building Sparkle's sign_update…"
+  xcodebuild -project .spm/checkouts/Sparkle/Sparkle.xcodeproj -scheme sign_update -configuration Release \
+    -derivedDataPath .sparkle-tools/dd build -quiet CODE_SIGN_IDENTITY=- >/dev/null
+  mkdir -p .sparkle-tools && cp .sparkle-tools/dd/Build/Products/Release/sign_update .sparkle-tools/
+fi
+ED=$("$SIGN" "$ZIP")             # → sparkle:edSignature="…" length="…"
+BUILD_NUM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" dist/NotchIsland.app/Contents/Info.plist)
+python3 - "$VERSION" "$BUILD_NUM" "$GH_USER" "$ED" <<'PY'
+import sys, os, datetime
+v, build, user, ed = sys.argv[1:]
+url = f"https://github.com/{user}/NotchIsland/releases/download/v{v}/NotchIsland-{v}.zip"
+item = f"""    <item>
+      <title>NotchIsland {v}</title>
+      <pubDate>{datetime.datetime.utcnow().strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate>
+      <sparkle:version>{build}</sparkle:version>
+      <sparkle:shortVersionString>{v}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/{user}/NotchIsland/releases/tag/v{v}</sparkle:releaseNotesLink>
+      <enclosure url="{url}" type="application/octet-stream" {ed} />
+    </item>
+"""
+path = "appcast.xml"
+if os.path.exists(path):
+    t = open(path).read()
+    t = t.replace("<language>en</language>\n", "<language>en</language>\n" + item, 1)
+else:
+    t = f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>NotchIsland</title>
+    <link>https://github.com/{user}/NotchIsland</link>
+    <language>en</language>
+{item}  </channel>
+</rss>
+"""
+open(path, "w").write(t)
+PY
+
 # Update the cask. Unnotarized builds clear the quarantine flag on install (same as BudsBar).
 if [ -n "${NOTARIZED:-}" ]; then PF=""; else
 PF='
@@ -78,7 +119,7 @@ Full guide: https://github.com/$GH_USER/NotchIsland#readme
 NOTES_EOF
 gh release create "v$VERSION" "$ZIP" "$DMG" --title "NotchIsland $VERSION" --notes-file "$NOTES"
 rm -f "$NOTES"
-git add Casks/notchisland.rb && git commit -m "Cask: NotchIsland $VERSION
+git add Casks/notchisland.rb appcast.xml && git commit -m "Cask + appcast: NotchIsland $VERSION
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git push origin HEAD
 

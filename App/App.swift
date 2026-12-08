@@ -75,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LocalServer.shared.start()
         SystemActivities.start()
         CodexWatcher.shared.start()
+        _ = Updater.shared   // daily background update checks
         _ = CalendarStore.shared
         _ = ClipboardHistory.shared
         // Debug: NI_EDIT=/path/to.png opens the screenshot editor on launch.

@@ -10,3 +10,9 @@ xcuserdata/
 
 # XcodeGen writes Info.plist and entitlements here from project.yml
 Resources/
+
+# Sparkle signing tools (built locally from the Sparkle package)
+.sparkle-tools/
+
+# Swift package checkouts (Sparkle)
+.spm/

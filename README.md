@@ -28,7 +28,13 @@ brew trust someswararaomarni/notchisland     # newer Homebrew asks you to trust 
 brew install --cask notchisland
 ```
 
-Then open **NotchIsland** from Applications. To update later: `brew upgrade --cask notchisland`.
+Then open **NotchIsland** from Applications.
+
+### Updates
+
+NotchIsland checks for updates once a day. When one is out, the island shows **Update available** with an **Update** button: it downloads, installs and relaunches in one click. Your settings, data and permissions stay as they are. You can also use **Controls › Updates › Check now**, or turn automatic checks off there.
+
+(Updating from 1.0.0 to 1.1.0 is a one-time manual step: `brew upgrade --cask notchisland` or download the new DMG.)
 
 ### Or download
 

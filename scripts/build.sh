@@ -27,8 +27,10 @@ command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate --quiet
 
 rm -rf build dist && mkdir -p dist
+# Swift packages (Sparkle) live in .spm so they aren't re-downloaded every build.
+RESOLVE=""; [ -d .spm/checkouts/Sparkle ] && RESOLVE="-disableAutomaticPackageResolution"
 xcodebuild -project NotchIsland.xcodeproj -scheme NotchIsland -configuration Release \
-  -derivedDataPath build -destination 'generic/platform=macOS' \
+  -derivedDataPath build -clonedSourcePackagesDirPath .spm $RESOLVE -destination 'generic/platform=macOS' \
   MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
   ONLY_ACTIVE_ARCH=NO build -quiet
 
@@ -37,7 +39,14 @@ APP_SRC="build/Build/Products/Release/NotchIsland.app"
 cp -R "$APP_SRC" dist/
 APP=dist/NotchIsland.app
 
-# Sign inside-out: the Now Playing bridge library first, then the app.
+# Sign inside-out: Sparkle's helpers, the framework, the Now Playing bridge library, then the app.
+SP="$APP/Contents/Frameworks/Sparkle.framework"
+if [ -d "$SP" ]; then
+  for x in "$SP"/Versions/B/XPCServices/*.xpc "$SP"/Versions/B/Autoupdate "$SP"/Versions/B/Updater.app; do
+    [ -e "$x" ] && codesign --force --options runtime $TS --sign "$IDENTITY" "$x"
+  done
+  codesign --force --options runtime $TS --sign "$IDENTITY" "$SP"
+fi
 find "$APP/Contents" -name "*.dylib" -print0 | while IFS= read -r -d '' lib; do
   codesign --force --options runtime $TS --sign "$IDENTITY" "$lib"
 done
