@@ -186,6 +186,7 @@ struct IslandView: View {
     @ObservedObject private var controlsNav = ControlsNav.shared
     @ObservedObject private var companionState = Companion.shared
     @ObservedObject private var audioLevels = AudioLevels.shared
+    @ObservedObject private var lyricsState = LyricsStore.shared   // island grows for lyrics
     @AppStorage("captureKind") private var captureRecordMode = false   // so the island resizes for the recording options
 
     var body: some View {

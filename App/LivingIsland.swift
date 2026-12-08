@@ -27,11 +27,11 @@ enum LivingLayout {
                 }
                 if a.kind == .agent { return CGSize(width: 680, height: 236) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
-            case .music: return CGSize(width: 680, height: 210)
+            case .music: return CGSize(width: 680, height: LyricsStore.shared.showing ? 300 : 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
             }
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
-        case .detail(.music): return CGSize(width: 680, height: 210)
+        case .detail(.music): return CGSize(width: 680, height: LyricsStore.shared.showing ? 300 : 210)
         case .detail(.focus): return CGSize(width: 680, height: 226)
         case .detail(.system): return CGSize(width: 680, height: 252)
         case .detail(.ai): return CGSize(width: 680, height: 262)
@@ -45,7 +45,7 @@ enum LivingLayout {
         }
     }
     static let hubSize = CGSize(width: 680, height: 254)
-    static let max = CGSize(width: 680, height: 296)
+    static let max = CGSize(width: 680, height: 300)
 }
 
 enum NowContent: Equatable {
@@ -378,7 +378,30 @@ struct NowMusic: View {
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
-        // Design A layout: big cover left; details, timeline and controls right.
+        Group {
+            if lyrics.showing { lyricsMode.transition(.opacity.combined(with: .scale(scale: 0.97))) }
+            else { player.transition(.opacity) }
+        }
+        .animation(Motion.morph, value: lyrics.showing)
+        .onAppear { if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
+        .onChange(of: music.title) { _, _ in if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
+        .onChange(of: lyrics.showing) { _, on in if on { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
+        // Design C backdrop: the cover, blurred across the whole island.
+        .background(alignment: .leading) {
+            if let url = music.artworkURL {
+                AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                    .frame(width: 760, height: 320)
+                    .blur(radius: 50)
+                    .saturation(1.3)
+                    .opacity(0.55)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.22), .init(color: .black, location: 0.55)], startPoint: .top, endPoint: .bottom))
+                    .offset(x: -40, y: -40)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var player: some View {
         HStack(alignment: .top, spacing: 16) {
             Artwork(url: music.artworkURL, size: 148, radius: 14, site: music.site)
                 .id(swipe.token)
@@ -441,20 +464,42 @@ struct NowMusic: View {
             }
             .frame(height: 148)
         }
-        .onAppear { if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
-        .onChange(of: music.title) { _, _ in if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
-        .onChange(of: lyrics.showing) { _, on in if on { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
-        // Design C backdrop: the cover, blurred across the whole island.
-        .background(alignment: .leading) {
-            if let url = music.artworkURL {
-                AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                    .frame(width: 760, height: 320)
-                    .blur(radius: 50)
-                    .saturation(1.3)
-                    .opacity(0.55)
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.22), .init(color: .black, location: 0.55)], startPoint: .top, endPoint: .bottom))
-                    .offset(x: -40, y: -40)
-                    .allowsHitTesting(false)
+    }
+
+    /// Lyrics mode: compact header, big synced lyrics, timeline and controls.
+    private var lyricsMode: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Artwork(url: music.artworkURL, size: 36, radius: 8, site: music.site)
+                    .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(music.title).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                    Text(music.artist).font(.system(size: 11)).foregroundStyle(Theme.ink2).lineLimit(1)
+                }
+                Spacer()
+                Button { Haptics.tick(); withAnimation(Motion.content) { lyrics.showing = false } } label: {
+                    Label("Player", systemImage: "music.note").font(Theme.sm(.semibold))
+                        .padding(.horizontal, 9).frame(height: 22)
+                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(PressableStyle()).foregroundStyle(Theme.ink)
+                SourceLinks()
+            }
+            BigLyrics().frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrubBar()
+            HStack(spacing: 22) {
+                Spacer()
+                control("gobackward.10", 14) { music.seek(by: -10) }
+                control("backward.fill", 15) { music.command("previous track") }
+                Button { Haptics.tick(); music.command("playpause") } label: {
+                    Image(systemName: music.playing ? "pause.fill" : "play.fill").font(.system(size: 13, weight: .bold))
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 34, height: 34).background(Circle().fill(tint.color)).foregroundStyle(tint.onAccent)
+                }
+                .buttonStyle(PressableStyle())
+                control("forward.fill", 15) { music.command("next track") }
+                control("goforward.10", 14) { music.seek(by: 10) }
+                Spacer()
             }
         }
     }

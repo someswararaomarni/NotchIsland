@@ -10,7 +10,7 @@ final class LyricsStore: ObservableObject {
     static let shared = LyricsStore()
     struct Line: Equatable { let time: Double; let text: String }
 
-    @Published var showing = false
+    @Published var showing = ProcessInfo.processInfo.environment["NI_LYRICS"] != nil   // debug: start in lyrics view
     @Published private(set) var lines: [Line] = []
     @Published private(set) var plain: String?
     @Published private(set) var state: State = .idle
@@ -267,6 +267,81 @@ struct MusicExtrasRow: View {
                 }
                 GlassSwitch(isOn: Binding(get: { bars }, set: { bars = $0; AudioLevels.shared.enabled = $0 }))
             }
+        }
+    }
+}
+
+/// Five synced lines; the current one is large and fills with colour as it's sung (karaoke).
+struct BigLyrics: View {
+    @ObservedObject var lyrics = LyricsStore.shared
+    @ObservedObject var music = MusicController.shared
+    @ObservedObject private var tint = Tint.shared
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20)) { _ in
+            let t = music.livePosition
+            let i = lyrics.index(at: t)
+            Group {
+                switch lyrics.state {
+                case .loading:
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Finding lyrics…").foregroundStyle(Theme.ink2) }
+                case .none, .idle:
+                    VStack(spacing: 4) {
+                        Image(systemName: "quote.bubble").font(.system(size: 20)).foregroundStyle(Theme.ink3)
+                        Text("No lyrics for this song").foregroundStyle(Theme.ink2)
+                    }
+                case .ready:
+                    if lyrics.lines.isEmpty, let p = lyrics.plain {
+                        ScrollView(showsIndicators: false) {
+                            Text(p).font(.system(size: 13)).foregroundStyle(Theme.ink).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        VStack(spacing: 5) {
+                            ForEach(-2...2, id: \.self) { off in
+                                lineView(index: (i ?? -1) + off, offset: off, t: t)
+                            }
+                        }
+                        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: i)
+                    }
+                }
+            }
+            .font(.system(size: 13))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private func lineView(index n: Int, offset: Int, t: Double) -> some View {
+        let ok = lyrics.lines.indices.contains(n)
+        let text = ok ? lyrics.lines[n].text : (offset == 0 ? "♪" : " ")
+        if offset == 0 {
+            // Karaoke fill from the line's start to the next line's start.
+            let start = ok ? lyrics.lines[n].time : t
+            let end = lyrics.lines.indices.contains(n + 1) ? lyrics.lines[n + 1].time : start + 4
+            let p = max(0, min(1, (t - start) / max(end - start, 0.1)))
+            Text(text)
+                .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.35))
+                .overlay {
+                    GeometryReader { g in
+                        Text(text)
+                            .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy, design: .rounded))
+                            .foregroundStyle(LinearGradient(colors: [.white, tint.color.opacity(0.95)], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: g.size.width, height: g.size.height)
+                            .mask(alignment: .leading) { Rectangle().frame(width: g.size.width * p) }
+                    }
+                }
+                .shadow(color: tint.color.opacity(0.45), radius: 10)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center)
+                .id(n)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+        } else {
+            Text(text)
+                .font(.system(size: abs(offset) == 1 ? 13.5 : 11.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(abs(offset) == 1 ? 0.5 : 0.22))
+                .lineLimit(1).blur(radius: abs(offset) == 2 ? 0.6 : 0)
+                .id(n)
+                .transition(.opacity)
         }
     }
 }
