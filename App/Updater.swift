@@ -33,12 +33,19 @@ final class Updater: NSObject, ObservableObject, SPUStandardUserDriverDelegate, 
 
     /// Checks inside the island (no window). Results arrive via the delegate methods below.
     private var lastSilent = Date.distantPast
-    func checkSilently() {
-        guard !checking, Date().timeIntervalSince(lastSilent) > 60 else { return }
+    /// `force`: the user pressed Check now, so skip the 60-second limit (it only stops repeat checks on page open).
+    func checkSilently(force: Bool = false) {
+        guard !checking, force || Date().timeIntervalSince(lastSilent) > 60 else { return }
         lastSilent = Date()
         checking = true
         lastResult = nil
         controller.updater.checkForUpdateInformation()
+    }
+
+    /// GitHub's raw file CDN caches the appcast for ~5 minutes; a unique query string always fetches the latest one.
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        guard let base = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String else { return nil }
+        return base + "?t=\(Int(Date().timeIntervalSince1970))"
     }
 
     // MARK: SPUUpdaterDelegate (results of silent and scheduled checks)

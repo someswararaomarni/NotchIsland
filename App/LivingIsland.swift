@@ -837,7 +837,7 @@ struct UpdatesPage: View {
                             Text("Release notes ↗").font(.system(size: 11, weight: .semibold))
                         }
                     } else {
-                        Button { u.checkSilently() } label: { Label("Check now", systemImage: "arrow.clockwise") }
+                        Button { u.checkSilently(force: true) } label: { Label(u.checking ? "Checking…" : "Check now", systemImage: "arrow.clockwise") }
                             .buttonStyle(PillButtonStyle(fill: Theme.cardHi, height: 32))
                             .disabled(u.checking)
                     }
