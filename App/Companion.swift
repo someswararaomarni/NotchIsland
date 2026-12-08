@@ -4,17 +4,39 @@ import SwiftUI
 /// A little character beside the closed island that reacts to what's happening on the Mac.
 final class Companion: ObservableObject {
     static let shared = Companion()
-    enum Mood: Equatable { case wave, idle, sleep, music, cheer, worried, hop }
+    enum Mood: Equatable { case wave, idle, sleep, music, cheer, worried, hop, yawn, curious }
 
     @Published var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "companion") } }
     @Published private(set) var mood: Mood = .wave
     private var override: (Mood, Date)?
     private var timer: Timer?
+    private var lastYawn = Date.distantPast
+    /// Birthday as "MM-dd" (Settings); the cat wears a party hat that day.
+    @Published var birthday: String? { didSet { UserDefaults.standard.set(birthday, forKey: "companionBirthday") } }
+    var isBirthday: Bool { birthday == Self.today() }
+    static func today() -> String { let f = DateFormatter(); f.dateFormat = "MM-dd"; return f.string(from: Date()) }
+    /// −1…1: where the pointer is, left/right of the notch (the cat's eyes follow it).
+    @Published private(set) var look: CGFloat = 0
+    var notchScreenMidX: CGFloat = 0
 
     private init() {
+        birthday = UserDefaults.standard.string(forKey: "companionBirthday")
         enabled = UserDefaults.standard.bool(forKey: "companion")
         override = (.wave, Date().addingTimeInterval(4))     // says hi at launch
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.update() }
+        // Eyes follow the pointer; it gets curious when the pointer comes close to the notch.
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in self?.track() }
+        if isBirthday { override = (.cheer, Date().addingTimeInterval(5)) }
+    }
+
+    private func track() {
+        guard enabled, let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) else { return }
+        let m = NSEvent.mouseLocation
+        let dx = (m.x - screen.frame.midX) / (screen.frame.width / 2)
+        let v = max(-1, min(1, dx * 1.6))
+        if abs(v - look) > 0.04 { look = v }
+        let nearTop = screen.frame.maxY - m.y < 90 && abs(m.x - screen.frame.midX) < 320
+        if nearTop, mood == .idle || mood == .music { react(.curious, for: 1.2) }
     }
 
     /// Short reactions (they win over the steady mood for a few seconds).
@@ -23,6 +45,8 @@ final class Companion: ObservableObject {
         override = (m, Date().addingTimeInterval(seconds))
         update()
     }
+
+    static var isNight: Bool { let h = Calendar.current.component(.hour, from: Date()); return h >= 23 || h < 6 }
 
     private func update() {
         let next: Mood
@@ -33,6 +57,9 @@ final class Companion: ObservableObject {
             let b = SystemMonitor.shared.battery.present ? SystemMonitor.shared.battery : BatteryInfo.read()
             if b.present, !b.onAC, b.percent <= 20 { next = .worried }
             else if idle > 300 { next = .sleep }
+            else if Self.isNight, Date().timeIntervalSince(lastYawn) > 150, Int.random(in: 0..<20) == 0 {
+                lastYawn = Date(); override = (.yawn, Date().addingTimeInterval(2.2)); next = .yawn
+            }
             else if MusicController.shared.playing { next = .music }
             else { next = .idle }
         }
@@ -96,7 +123,8 @@ struct CompanionView: View {
                     Capsule().fill(dark).frame(width: size * 0.12, height: size * 0.2 * blink)
                 }
             }
-            .offset(x: c.mood == .music ? CGFloat(sin(time * 3.5)) * 1.2 : 0, y: -size * 0.05)
+            .offset(x: c.mood == .music ? CGFloat(sin(time * 3.5)) * 1.2 : c.look * size * 0.07, y: -size * 0.05)
+            .scaleEffect(c.mood == .curious ? 1.25 : 1)
             Triangle().fill(Color.pink).frame(width: size * 0.09, height: size * 0.06).rotationEffect(.degrees(180)).offset(y: size * 0.08)
             ForEach([-1.0, 1.0], id: \.self) { side in
                 VStack(spacing: size * 0.05) {
@@ -107,14 +135,23 @@ struct CompanionView: View {
                 .offset(x: side * size * 0.5, y: size * 0.12)
             }
             mouth.offset(y: size * 0.18)
+            if c.isBirthday {
+                ZStack(alignment: .top) {
+                    Triangle().fill(LinearGradient(colors: [.pink, .purple], startPoint: .top, endPoint: .bottom))
+                        .frame(width: size * 0.36, height: size * 0.42)
+                    Circle().fill(Color.yellow).frame(width: size * 0.12, height: size * 0.12).offset(y: -size * 0.05)
+                }
+                .rotationEffect(.degrees(-14))
+                .offset(x: -size * 0.08, y: -size * 0.66)
+            }
             if c.mood == .wave {
                 Capsule().fill(fur).frame(width: size * 0.16, height: size * 0.32)
                     .rotationEffect(.degrees(sin(time * 12) * 25), anchor: .bottom)
                     .offset(x: -size * 0.58, y: -size * 0.06)
             }
         }
-        .offset(y: bob(time))
-        .rotationEffect(.degrees(c.mood == .music ? sin(time * 7) * 5 : 0))
+        .offset(x: c.mood == .curious ? c.look * size * 0.12 : 0, y: bob(time))
+        .rotationEffect(.degrees(c.mood == .music ? sin(time * 7) * 5 : (c.mood == .curious ? Double(c.look) * 10 : 0)))
     }
 
     @ViewBuilder private var mouth: some View {
@@ -128,6 +165,11 @@ struct CompanionView: View {
                 .frame(width: size * 0.28, height: size * 0.28).offset(y: size * 0.06)
         case .sleep:
             Capsule().fill(dark).frame(width: size * 0.12, height: size * 0.06)
+        case .yawn:
+            Ellipse().fill(dark).overlay(Ellipse().fill(Color.pink.opacity(0.7)).frame(width: size * 0.12, height: size * 0.08).offset(y: size * 0.04))
+                .frame(width: size * 0.22, height: size * 0.24)
+        case .curious:
+            Circle().fill(dark).frame(width: size * 0.1, height: size * 0.1)
         default:
             Capsule().fill(dark).frame(width: size * 0.18, height: size * 0.05)
         }
@@ -161,16 +203,34 @@ struct CompanionView: View {
 /// Controls › Settings › Appearance.
 struct CompanionRow: View {
     @ObservedObject var c = Companion.shared
+    @State private var bday = Date()
     var body: some View {
-        HStack(spacing: 10) {
-            CompanionView(size: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Companion").font(Theme.md(.semibold))
-                Text("A little cat by the notch: waves hello, naps when you're away, nods to music, cheers when things finish")
-                    .font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                CompanionView(size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Companion").font(Theme.md(.semibold))
+                    Text("A little cat by the notch: follows your pointer, naps when you're away, yawns late at night, nods to music, cheers when things finish")
+                        .font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(2)
+                }
+                Spacer()
+                GlassSwitch(isOn: Binding(get: { c.enabled }, set: { c.enabled = $0; if $0 { c.react(.wave, for: 3) } }))
             }
-            Spacer()
-            GlassSwitch(isOn: Binding(get: { c.enabled }, set: { c.enabled = $0; if $0 { c.react(.wave, for: 3) } }))
+            if c.enabled {
+                HStack(spacing: 8) {
+                    Text("Your birthday (party hat that day)").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    DatePicker("", selection: Binding(get: { bday }, set: { bday = $0
+                        let f = DateFormatter(); f.dateFormat = "MM-dd"; c.birthday = f.string(from: $0) }),
+                               displayedComponents: .date)
+                        .labelsHidden().datePickerStyle(.field).frame(width: 110)
+                    if c.birthday != nil { Button("Clear") { c.birthday = nil }.buttonStyle(.plain).font(Theme.sm()).foregroundStyle(Theme.ink3) }
+                    Spacer()
+                }
+            }
+        }
+        .onAppear {
+            if let b = c.birthday { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+                bday = f.date(from: "\(Calendar.current.component(.year, from: Date()))-\(b)") ?? Date() }
         }
     }
 }

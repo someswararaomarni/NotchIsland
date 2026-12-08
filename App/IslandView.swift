@@ -1492,6 +1492,10 @@ struct NotificationsTab: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(Tint.shared.color)
             }
+            if let e = store.lastError {
+                Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.sm(.medium)).foregroundStyle(Theme.orange)
+                    .onTapGesture { store.lastError = nil }
+            }
             if rows.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(Theme.ink3)
@@ -1544,6 +1548,10 @@ struct FeedRow: View {
     @ObservedObject var store = NotificationStore.shared
     @State private var open = false
     @State private var hover = false
+    @State private var replying = false
+    @State private var reply = ""
+    @State private var sent: String?
+    @FocusState private var focused: Bool
 
     private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
 
@@ -1560,7 +1568,13 @@ struct FeedRow: View {
                         (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink))
                             .font(Theme.md(.semibold)).lineLimit(1)
                         Spacer(minLength: 6)
-                        if hover {
+                        if let s = sent {
+                            Text(s).font(Theme.sm(.semibold)).foregroundStyle(Theme.green).transition(.opacity)
+                        } else if hover || replying {
+                            Button { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } } label: {
+                                Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
                             Button("Open") { store.open(items[0]) }.buttonStyle(SecondaryButtonStyle())
                             Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
                                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -1569,6 +1583,22 @@ struct FeedRow: View {
                         } else {
                             Text(ago(items[0].date)).font(Theme.sm()).foregroundStyle(Theme.ink3)
                         }
+                    }
+                    if replying {
+                        HStack(spacing: 6) {
+                            TextField(ReplyService.canSendDirectly(items[0]) ? "Reply to \(name)…" : "Reply to \(name) (opens \(group.appName))…", text: $reply)
+                                .textFieldStyle(.plain).font(Theme.md(.regular)).focused($focused)
+                                .onSubmit(send)
+                            Button(action: send) {
+                                Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)).foregroundStyle(reply.isEmpty ? Theme.ink3 : Tint.shared.color)
+                            }
+                            .buttonStyle(.plain).disabled(reply.isEmpty)
+                        }
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.3)))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Tint.shared.color.opacity(0.5)))
+                        .padding(.top, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                     if !open {
                         (Text(items[0].body.isEmpty ? items[0].subtitle : items[0].body).foregroundStyle(Theme.ink2)
@@ -1599,6 +1629,21 @@ struct FeedRow: View {
             Button("Open \(group.appName)") { store.open(items[0]) }
             Button("Clear this chat") { store.clear(chat: key, in: group) }
             Button("Clear all from \(group.appName)") { store.clear(group) }
+        }
+    }
+
+    private func send() {
+        let text = reply
+        ReplyService.reply(to: items[0], text: text) { outcome in
+            withAnimation(Motion.content) {
+                switch outcome {
+                case .sent: sent = "Sent ✓"; reply = ""; replying = false; Feedback.play(.done)
+                case .prefilled: sent = "Press Return in \(group.appName)"; reply = ""; replying = false
+                case .copied: sent = "Copied, paste in \(group.appName)"; reply = ""; replying = false
+                case .failed(let why): sent = nil; NotificationStore.shared.lastError = why; Feedback.play(.error)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { withAnimation { sent = nil } }
         }
     }
 

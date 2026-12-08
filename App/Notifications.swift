@@ -35,6 +35,7 @@ final class NotificationStore: ObservableObject {
 
     @Published private(set) var groups: [NotificationGroup] = []
     @Published private(set) var needsAccess = false
+    @Published var lastError: String?
     private var local: [NotificationItem] = []
     private var hidden: Set<String>
     private var lastModified: Date?
@@ -205,3 +206,46 @@ enum SystemNotificationCenter {
 }
 
 import ApplicationServices
+
+
+// MARK: - Replies
+
+/// Replying from the island. macOS doesn't let apps answer other apps' notifications directly, so:
+/// Messages sends through its own scripting; WhatsApp opens the chat with your text filled in (press Return to send);
+/// any other app opens with your text copied, ready to paste.
+enum ReplyService {
+    enum Outcome { case sent, prefilled, copied, failed(String) }
+
+    static func canSendDirectly(_ n: NotificationItem) -> Bool { n.bundle == "com.apple.MobileSMS" && !n.thread.isEmpty }
+
+    static func reply(to n: NotificationItem, text: String, done: @escaping (Outcome) -> Void) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        switch n.bundle {
+        case "com.apple.MobileSMS" where !n.thread.isEmpty:
+            DispatchQueue.global(qos: .userInitiated).async {
+                let esc = { (s: String) in s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+                let src = "tell application \"Messages\" to send \"\(esc(t))\" to chat id \"\(esc(n.thread))\""
+                var err: NSDictionary?
+                NSAppleScript(source: src)?.executeAndReturnError(&err)
+                DispatchQueue.main.async { done(err == nil ? .sent : .failed("Couldn't send. Allow NotchIsland to control Messages in System Settings › Privacy › Automation.")) }
+            }
+        case "net.whatsapp.WhatsApp", "desktop.WhatsApp":
+            let digits = n.thread.split(separator: "@").first.map(String.init)?.filter(\.isNumber) ?? ""
+            if n.thread.contains("@s.whatsapp.net"), !digits.isEmpty,
+               var c = URLComponents(string: "whatsapp://send") {
+                c.queryItems = [URLQueryItem(name: "phone", value: digits), URLQueryItem(name: "text", value: t)]
+                if let u = c.url, NSWorkspace.shared.open(u) { done(.prefilled); return }
+            }
+            copyAndOpen(n, t); done(.copied)
+        default:
+            copyAndOpen(n, t); done(.copied)
+        }
+    }
+
+    private static func copyAndOpen(_ n: NotificationItem, _ t: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(t, forType: .string)
+        NotificationStore.shared.open(n)
+    }
+}
