@@ -667,10 +667,11 @@ struct MusicTab: View {
 
     @ViewBuilder private var picker: some View {
         if music.app.isEmpty || music.title.isEmpty {
-            HStack(spacing: 16) {
-                Artwork(url: nil, size: 96, radius: 18)
+            HStack(alignment: .top, spacing: 16) {
+                Artwork(url: nil, size: 148, radius: 14)
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Nothing playing").font(.system(size: 18, weight: .bold, design: .rounded))
+                    Text("Nothing playing").font(.system(size: 17 * Appearance.shared.textScale, weight: .bold))
                     if let hint = music.browserHint, source == .youtube || source == .youtubeMusic {
                         Label("To control the browser, turn on: \(hint)", systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 10)).foregroundStyle(Theme.orange).lineLimit(2)
@@ -680,11 +681,22 @@ struct MusicTab: View {
                     }
                     if let r = music.resumable {
                         Button { Haptics.tick(); music.resume() } label: {
-                            Label("Resume: \(r.title)", systemImage: "play.fill").lineLimit(1)
+                            HStack(spacing: 8) {
+                                Image(systemName: "play.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(Tint.shared.color)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Resume").font(Theme.sm(.semibold)).foregroundStyle(Theme.ink2)
+                                    Text(r.title).font(Theme.md(.medium)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(GlassTile(tint: nil, radius: 8))
                         }
-                        .buttonStyle(SecondaryButtonStyle())
+                        .buttonStyle(PressableStyle())
                         .help("Paused in \(r.app)")
                     }
+                    Spacer(minLength: 0)
                     HStack(spacing: 6) {
                         ForEach(MusicSource.allCases) { src in
                             SelectPill(title: src.name, icon: src.icon, selected: source == src, tint: src.tint) {
@@ -696,9 +708,9 @@ struct MusicTab: View {
                         }
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 148, alignment: .top)
             }
-            .frame(maxHeight: .infinity)
         } else {
             HStack(alignment: .top, spacing: 16) {
                 // Artwork fills the card height so its top and bottom line up with the text column.
