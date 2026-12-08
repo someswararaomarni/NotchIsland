@@ -28,6 +28,9 @@ enum LivingLayout {
             }
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
         case .detail(.music): return CGSize(width: 680, height: 210)
+        case .detail(.focus): return CGSize(width: 680, height: 206)
+        case .detail(.controls) where ControlsNav.shared.settings: return CGSize(width: 680, height: 296)
+        case .detail(.controls): return CGSize(width: 680, height: 176 + CGFloat(Swift.max(0, DisplayController.shared.screens.count - 1)) * 40)
         case .detail: return CGSize(width: 680, height: 280)
         }
     }
@@ -859,72 +862,95 @@ struct FocusPage: View {
     private let presets = [15, 25, 50]
 
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 120, line: 9) {
-                VStack(spacing: 2) {
-                    Text(time).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
+        HStack(alignment: .top, spacing: 16) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 140, line: 10) {
+                VStack(spacing: 3) {
+                    Text(time).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.spring(response: 0.35), value: time)
-                    Text(p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready")
+                    Text((p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready") + " · round \(p.round)")
                         .font(Theme.sm()).foregroundStyle(Theme.ink2)
                 }
             }
-            VStack(alignment: .leading, spacing: 12) {
+            .shadow(color: tint.color.opacity(p.running ? 0.35 : 0), radius: 14)
+
+            VStack(alignment: .leading, spacing: 10) {
                 if p.isActive {
-                    HStack {
-                        Text("Round \(p.round) of 4").font(Theme.md(.semibold))
-                        Spacer()
-                        rounds
-                    }
-                    Text("Next: \(p.phase == .focus ? (p.round % 4 == 0 ? "\(p.longBreak)m long break" : "\(p.shortBreak)m break") : "focus \(p.focusMinutes)m")")
-                        .font(Theme.sm()).foregroundStyle(Theme.ink2)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 8) {
-                        Button { p.running ? p.pause() : p.start() } label: {
-                            Text(p.running ? "Pause" : "Resume").frame(maxWidth: .infinity)
+                    card {
+                        VStack(alignment: .leading, spacing: 6) {
+                            label("Now")
+                            Text(p.phase.rawValue).font(Theme.lg())
+                            Text("Next: \(p.phase == .focus ? (p.round % 4 == 0 ? "\(p.longBreak)m long break" : "\(p.shortBreak)m break") : "focus \(p.focusMinutes)m")")
+                                .font(Theme.sm()).foregroundStyle(Theme.ink2)
                         }
-                        .buttonStyle(PillButtonStyle(fill: tint.color))
-                        Button("Stop") { p.stop() }.buttonStyle(PillButtonStyle(fill: Theme.btnSec))
                     }
                 } else {
-                    HStack(spacing: 6) {
-                        ForEach(presets, id: \.self) { m in
-                            SelectPill(title: "\(m)m", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m; Haptics.tick() }
+                    card {
+                        VStack(alignment: .leading, spacing: 8) {
+                            label("Focus length")
+                            HStack(spacing: 6) {
+                                ForEach(presets, id: \.self) { m in
+                                    SelectPill(title: "\(m)m", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m; Haptics.tick() }
+                                }
+                                SelectPill(title: "Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true; Haptics.tick() }
+                                Spacer(minLength: 0)
+                                if custom || !presets.contains(p.focusMinutes) {
+                                    Stepper5(value: $p.focusMinutes, range: 5...180, unit: "m")
+                                }
+                            }
                         }
-                        SelectPill(title: "Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true; Haptics.tick() }
-                        if custom || !presets.contains(p.focusMinutes) {
-                            Stepper5(value: $p.focusMinutes, range: 5...180, unit: "m")
-                        }
-                        Spacer(minLength: 0)
                     }
-                    Divider().overlay(Theme.hairline)
-                    HStack {
-                        Text("Break duration").font(Theme.md(.regular)).foregroundStyle(Theme.ink2)
-                        Spacer()
-                        Stepper5(value: $p.shortBreak, range: 1...30, step: 1, unit: "m")
-                        Text("long").font(Theme.sm()).foregroundStyle(Theme.ink3)
-                        Stepper5(value: $p.longBreak, range: 5...60, unit: "m")
-                    }
-                    Spacer(minLength: 0)
-                    HStack(spacing: 8) {
-                        Button { Haptics.bump(); p.start(minutes: p.focusMinutes) } label: {
-                            Text("Start").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(PillButtonStyle(fill: tint.color))
-                        .keyboardShortcut(.defaultAction)
-                        Button("Reset") { custom = false; p.focusMinutes = 25; p.shortBreak = 5; p.longBreak = 15 }
-                            .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
+                    HStack(spacing: 10) {
+                        card { breakRow("Short break", $p.shortBreak, 1...30, 1) }
+                        card { breakRow("Long break", $p.longBreak, 5...60, 5) }
                     }
                 }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    if p.isActive {
+                        Button { p.running ? p.pause() : p.start() } label: {
+                            Label(p.running ? "Pause" : "Resume", systemImage: p.running ? "pause.fill" : "play.fill")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: tint.color, height: 30))
+                        Button { p.stop() } label: { Label("Stop", systemImage: "stop.fill") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.btnSec, height: 30))
+                    } else {
+                        Button { Feedback.play(.done); p.start(minutes: p.focusMinutes) } label: {
+                            Label("Start focus", systemImage: "play.fill")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: tint.color, height: 30))
+                        .keyboardShortcut(.defaultAction)
+                        Button("Reset") { custom = false; p.focusMinutes = 25; p.shortBreak = 5; p.longBreak = 15 }
+                            .buttonStyle(PillButtonStyle(fill: Theme.btnSec, height: 30))
+                    }
+                    Spacer()
+                    rounds
+                    Text("4 rounds").font(Theme.sm()).foregroundStyle(Theme.ink3)
+                }
             }
+            .frame(height: 140)
         }
         .onAppear { custom = !presets.contains(p.focusMinutes) }
+    }
+
+    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        c().padding(10).frame(maxWidth: .infinity, alignment: .leading).background(GlassTile(tint: nil, radius: 10))
+    }
+    private func label(_ t: String) -> some View {
+        Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+    }
+    private func breakRow(_ t: String, _ v: Binding<Int>, _ r: ClosedRange<Int>, _ step: Int) -> some View {
+        HStack {
+            label(t)
+            Spacer()
+            Stepper5(value: v, range: r, step: step, unit: "m")
+        }
     }
 
     private var rounds: some View {
         HStack(spacing: 4) {
             ForEach(1...4, id: \.self) { i in
-                Capsule().fill(i < p.round || (i == p.round && p.isActive) ? tint.color : Theme.btnSec).frame(width: 18, height: 4)
+                Circle().fill(i < p.round || (i == p.round && p.isActive) ? tint.color : Theme.ink.opacity(0.15)).frame(width: 7, height: 7)
             }
         }
     }

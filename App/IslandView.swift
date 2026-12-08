@@ -183,6 +183,7 @@ struct IslandView: View {
     /// Something worth colouring the pill for: media playing or a running task.
     private var isActive: Bool { music.playing || Pomodoro.shared.isActive || (live.top.map { !$0.finished } ?? false) }
     @ObservedObject private var appearance = Appearance.shared
+    @ObservedObject private var controlsNav = ControlsNav.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1092,82 +1093,130 @@ struct VaultTab: View {
 
 // MARK: - Controls
 
+final class ControlsNav: ObservableObject {
+    static let shared = ControlsNav()
+    @Published var settings = false
+}
+
 struct ControlsTab: View {
     @ObservedObject var awake = KeepAwake.shared
     @ObservedObject var d = DisplayController.shared
     @ObservedObject var updater = Updater.shared
     @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var nav = ControlsNav.shared
+    private var settings: Bool { nav.settings }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 28) {
-                    // Left: per-display brightness + Extend/Mirror
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(d.screens) { scr in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(scr.name).font(Theme.md(.medium)).lineLimit(1)
-                                    if !scr.builtIn {
-                                        Text(d.mode(for: scr)).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.ink3)
-                                    }
-                                    Spacer()
-                                    Text("\(Int((d.brightness[scr.id] ?? 0) * 100))%").font(Theme.sm()).monospacedDigit().foregroundStyle(Theme.ink2)
-                                }
-                                BrightnessBar(value: Binding(get: { d.brightness[scr.id] ?? 0.5 },
-                                                             set: { d.setBrightness($0, for: scr.id) }))
-                            }
+        Group { if settings { settingsPage } else { controls } }
+            .onDisappear { nav.settings = false }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(d.screens) { scr in
+                GlassSlider(value: Binding(get: { d.brightness[scr.id] ?? 0.5 }, set: { d.setBrightness($0, for: scr.id) }),
+                            title: scr.name, detail: scr.builtIn ? nil : d.mode(for: scr))
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: d.screens.count > 1 ? 5 : 4), spacing: 8) {
+                ToggleTile(icon: "cup.and.saucer.fill", title: "Keep awake",
+                           sub: awake.isOn ? (awake.selectedMinutes.map { $0 <= 0 ? "Until off" : ($0 >= 60 ? "\($0 / 60) h" : "\($0) min") } ?? "On") : "Off",
+                           on: awake.isOn) { awake.isOn ? awake.disable() : awake.enable(minutes: nil) }
+                    .contextMenu {
+                        ForEach([("30 minutes", 30), ("1 hour", 60), ("2 hours", 120)], id: \.0) { o in
+                            Button(o.0) { awake.enable(minutes: o.1) }
                         }
-                        if d.screens.count > 1 {
-                            SegmentedControl(options: ["Extend", "Mirror"], selected: d.mirrored ? 1 : 0) { i in d.setMirrored(i == 1) }
-                        }
+                        Button("Until turned off") { awake.enable(minutes: nil) }
                     }
-                    .frame(maxWidth: .infinity)
-                    // Right: system toggles
-                    VStack(spacing: 12) {
-                        toggleRow("Night Shift", Binding(get: { d.nightShift }, set: { d.setNightShift($0) }))
-                        toggleRow("Dark mode", Binding(get: { d.darkMode }, set: { d.setDarkMode($0) }))
-                        toggleRow("Keep awake", Binding(get: { awake.isOn },
-                                                        set: { $0 ? awake.enable(minutes: nil) : awake.disable() }))
-                    }
-                    .frame(width: 190)
+                ToggleTile(icon: "moon.fill", title: "Night Shift", sub: d.nightShift ? "On" : "Off", on: d.nightShift) { d.setNightShift(!d.nightShift) }
+                ToggleTile(icon: "circle.lefthalf.filled", title: "Dark mode", sub: d.darkMode ? "On" : "Off", on: d.darkMode) { d.setDarkMode(!d.darkMode) }
+                if d.screens.count > 1 {
+                    ToggleTile(icon: d.mirrored ? "rectangle.on.rectangle" : "rectangle.split.2x1", title: d.mirrored ? "Mirror" : "Extend",
+                               sub: "\(d.screens.count) displays", on: d.mirrored) { d.setMirrored(!d.mirrored) }
                 }
-                Divider().overlay(Theme.hairline)
-                HStack {
-                    Button { updater.checkNow() } label: {
-                        Text(updater.available.map { "Updates · v\($0) available" } ?? "Updates · v\(updater.version) up to date")
-                            .font(Theme.sm(.medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(updater.available == nil ? Theme.ink2 : tint.color)
-                    Spacer()
-                    LoginToggle()
-                }
-                // More settings
-                Divider().overlay(Theme.hairline)
-                HStack(spacing: 6) {
-                    Text("Keep awake for").font(Theme.sm()).foregroundStyle(Theme.ink2)
-                    ForEach([("30m", 30), ("1h", 60), ("2h", 120)], id: \.0) { o in
-                        SelectPill(title: o.0, selected: awake.selectedMinutes == o.1) { Haptics.tick(); awake.enable(minutes: o.1) }
-                    }
-                    Spacer()
-                }
-                Divider().overlay(Theme.hairline)
-                AppearanceRow()
-                HapticsRow()
-                FeedbackRow()
-                ClaudeSetupRow()
-                CodexSetupRow()
+                ToggleTile(icon: "gearshape.fill", title: "Settings", sub: updater.available != nil ? "Update ready" : "App options",
+                           on: updater.available != nil) { withAnimation(Motion.morph) { nav.settings = true } }
             }
         }
     }
 
-    private func toggleRow(_ title: String, _ on: Binding<Bool>) -> some View {
-        HStack {
-            Text(title).font(Theme.md(.regular))
-            Spacer()
-            GlassSwitch(isOn: Binding(get: { on.wrappedValue }, set: { on.wrappedValue = $0; Haptics.tick() }))
+    private var settingsPage: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button { Haptics.tick(); withAnimation(Motion.morph) { nav.settings = false } } label: { Label("Controls", systemImage: "chevron.left") }
+                    .buttonStyle(SecondaryButtonStyle())
+                Text("Settings").font(Theme.md(.semibold))
+                Spacer()
+                LoginToggle()
+            }
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    AppearanceRow()
+                    Divider().overlay(Theme.hairline)
+                    HapticsRow()
+                    FeedbackRow()
+                    Divider().overlay(Theme.hairline)
+                    ClaudeSetupRow()
+                    CodexSetupRow()
+                    Divider().overlay(Theme.hairline)
+                    UpdatesRow()
+                }
+                .padding(.bottom, 8)
+            }
         }
+    }
+}
+
+/// Control Center style brightness bar: the fill is the value, drag anywhere.
+struct GlassSlider: View {
+    @Binding var value: Double
+    var title: String
+    var detail: String?
+    @ObservedObject private var tint = Tint.shared
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                GlassTile(tint: nil, radius: 9)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(LinearGradient(colors: [tint.color.opacity(0.55), Color.white.opacity(0.45)], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(18, g.size.width * value))
+                HStack(spacing: 7) {
+                    Image(systemName: value < 0.3 ? "sun.min.fill" : "sun.max.fill").font(.system(size: 12, weight: .semibold))
+                    Text(title).font(Theme.md(.semibold)).lineLimit(1)
+                    Spacer()
+                    if let detail { Text(detail).font(Theme.sm()).foregroundStyle(Theme.ink2) }
+                    Text("\(Int(value * 100))%").font(Theme.sm(.semibold)).monospacedDigit().foregroundStyle(Theme.ink2)
+                }
+                .padding(.horizontal, 10)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in value = min(max(v.location.x / g.size.width, 0), 1) })
+        }
+        .frame(height: 30)
+    }
+}
+
+/// Control Center style toggle tile (tinted when on).
+struct ToggleTile: View {
+    let icon: String
+    let title: String
+    let sub: String
+    let on: Bool
+    let action: () -> Void
+    @ObservedObject private var tint = Tint.shared
+    var body: some View {
+        Button { Haptics.tick(); action() } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Image(systemName: icon).font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(on ? tint.color : Theme.ink2)
+                Spacer(minLength: 4)
+                Text(title).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 74, maxHeight: 74, alignment: .leading)
+            .background(GlassTile(tint: on ? tint.color : nil, radius: 12))
+        }
+        .buttonStyle(TileStyle())
     }
 }
 
