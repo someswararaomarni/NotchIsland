@@ -84,6 +84,13 @@ final class NotchPanel: NSPanel {
             return self.isKeyWindow && self.firstResponder is NSTextView
         }
         reposition()
+        // A WhatsApp reply is about to type into WhatsApp: close and stop being the key window first.
+        NotificationCenter.default.addObserver(forName: .niReleaseKeyboard, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.makeFirstResponder(nil)
+            self.state.setExpanded(false)
+            self.resignKey()
+        }
         fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkFullscreen() }
         if ProcessInfo.processInfo.environment["NI_DROP"] != nil {   // debug: show the Vault drop zone
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self.dragEntered() }

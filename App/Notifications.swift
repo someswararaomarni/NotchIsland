@@ -251,40 +251,59 @@ enum ReplyService {
         }
     }
 
-    /// Types into WhatsApp the way a person would. The text is sent only to the chat named in the notification.
+    /// Sends a WhatsApp reply the way a person would, but aimed straight at WhatsApp:
+    /// the island lets go of the keyboard, WhatsApp comes forward, the chat is found by name,
+    /// the reply goes into the message box and Return sends it. Keys are posted to WhatsApp's process only.
     private static func sendViaWhatsApp(chat: String, text: String, bundle: String, done: @escaping (Outcome) -> Void) {
         let previous = NSWorkspace.shared.frontmostApplication
         let pb = NSPasteboard.general
         let saved = pb.string(forType: .string)
-        func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
-            let src = CGEventSource(stateID: .combinedSessionState)
-            let d = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true); d?.flags = flags; d?.post(tap: .cghidEventTap)
-            let u = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false); u?.flags = flags; u?.post(tap: .cghidEventTap)
-        }
-        func paste(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); key(9, .maskCommand) }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { done(.failed("WhatsApp isn't installed.")); return }
+
+        // 1. Let go of the keyboard: close the island so its reply box can't catch the keystrokes.
+        NotificationCenter.default.post(name: .niReleaseKeyboard, object: nil)
+
         let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in
+        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { app, _ in
+            guard let app else { DispatchQueue.main.async { done(.failed("Couldn't open WhatsApp.")) }; return }
+            let pid = app.processIdentifier
             let q = DispatchQueue.main
-            q.asyncAfter(deadline: .now() + 0.9) {
-                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle else {
-                    done(.failed("WhatsApp didn't come to the front, so nothing was sent.")); return
+            func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+                let src = CGEventSource(stateID: .hidSystemState)
+                for down in [true, false] {
+                    let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down); e?.flags = flags
+                    e?.postToPid(pid)
                 }
-                key(3, .maskCommand)                       // ⌘F search chats
-                q.asyncAfter(deadline: .now() + 0.35) {
-                    key(0, .maskCommand)                   // ⌘A replace an old search
-                    paste(chat)
+            }
+            func paste(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); key(9, .maskCommand) }
+            let ax = AXUIElementCreateApplication(pid)
+
+            q.asyncAfter(deadline: .now() + 1.0) {
+                app.activate()
+                // 2. Find the chat: WhatsApp's search field, filled directly; fall back to ⌘F + paste.
+                if let search = AXFind.first(in: ax, where: { AXFind.isSearchField($0) }) {
+                    AXUIElementSetAttributeValue(search, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                    AXUIElementSetAttributeValue(search, kAXValueAttribute as CFString, chat as CFString)
+                } else {
+                    key(3, .maskCommand); usleep(250_000); key(0, .maskCommand); paste(chat)
+                }
+                q.asyncAfter(deadline: .now() + 1.1) {
+                    key(36)                                   // Return: open the top result
                     q.asyncAfter(deadline: .now() + 0.9) {
-                        key(36)                            // Return: open the top result
-                        q.asyncAfter(deadline: .now() + 0.7) {
+                        // 3. The message box: fill it directly when WhatsApp exposes it, else paste.
+                        if let box = AXFind.first(in: ax, where: { AXFind.isMessageBox($0) }) {
+                            AXUIElementSetAttributeValue(box, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                            AXUIElementSetAttributeValue(box, kAXValueAttribute as CFString, text as CFString)
+                            if (AXFind.string(box, kAXValueAttribute) ?? "") != text { paste(text) }
+                        } else {
                             paste(text)
-                            q.asyncAfter(deadline: .now() + 0.3) {
-                                key(36)                    // Return: send
-                                q.asyncAfter(deadline: .now() + 0.4) {
-                                    pb.clearContents(); if let saved { pb.setString(saved, forType: .string) }
-                                    previous?.activate()
-                                    done(.sent)
-                                }
+                        }
+                        q.asyncAfter(deadline: .now() + 0.4) {
+                            key(36)                           // Return: send
+                            q.asyncAfter(deadline: .now() + 0.5) {
+                                pb.clearContents(); if let saved { pb.setString(saved, forType: .string) }
+                                previous?.activate()
+                                done(.sent)
                             }
                         }
                     }
@@ -297,5 +316,42 @@ enum ReplyService {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(t, forType: .string)
         NotificationStore.shared.open(n)
+    }
+}
+
+extension Notification.Name { static let niReleaseKeyboard = Notification.Name("niReleaseKeyboard") }
+
+/// Small helpers to look through another app's on-screen controls (Accessibility).
+enum AXFind {
+    static func string(_ e: AXUIElement, _ attr: String) -> String? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, attr as CFString, &v) == .success else { return nil }
+        return v as? String
+    }
+    static func children(_ e: AXUIElement) -> [AXUIElement] {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &v) == .success else { return [] }
+        return (v as? [AXUIElement]) ?? []
+    }
+    /// Breadth-first search, limited so a huge chat history can't stall us.
+    static func first(in root: AXUIElement, where match: (AXUIElement) -> Bool) -> AXUIElement? {
+        var queue = [root]; var seen = 0
+        while !queue.isEmpty, seen < 4000 {
+            let e = queue.removeFirst(); seen += 1
+            if match(e) { return e }
+            queue.append(contentsOf: children(e))
+        }
+        return nil
+    }
+    static func isSearchField(_ e: AXUIElement) -> Bool {
+        let role = string(e, kAXRoleAttribute) ?? "", sub = string(e, kAXSubroleAttribute) ?? ""
+        let label = ((string(e, kAXDescriptionAttribute) ?? "") + " " + (string(e, kAXPlaceholderValueAttribute as String) ?? "") + " " + (string(e, kAXTitleAttribute) ?? "")).lowercased()
+        return (role == kAXTextFieldRole as String || sub == kAXSearchFieldSubrole as String) && (sub == kAXSearchFieldSubrole as String || label.contains("search"))
+    }
+    static func isMessageBox(_ e: AXUIElement) -> Bool {
+        let role = string(e, kAXRoleAttribute) ?? ""
+        guard role == kAXTextAreaRole as String || role == kAXTextFieldRole as String else { return false }
+        let label = ((string(e, kAXDescriptionAttribute) ?? "") + " " + (string(e, kAXPlaceholderValueAttribute as String) ?? "")).lowercased()
+        return label.contains("message") || label.contains("type")
     }
 }
