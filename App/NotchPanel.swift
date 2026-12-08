@@ -86,10 +86,25 @@ final class NotchPanel: NSPanel {
 
     /// Mouse wheel (not trackpad) over the top row flips cards; elsewhere it scrolls normally.
     private var stackAcc: CGFloat = 0
+
+    /// Every event reaches the window here first, before SwiftUI can swallow it.
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .scrollWheel, handleStackScroll(e) { return }
+        super.sendEvent(e)
+    }
+
+    private func handleStackScroll(_ e: NSEvent) -> Bool {
+        let topRow = (contentView?.bounds.height ?? 0) - 40
+        let p = e.locationInWindow
+        guard e.momentumPhase.isEmpty else {
+            return state.expanded && state.route == .now && NowStack.items.count > 1   // swallow trackpad momentum
+        }
+        // Now with several live activities: scrolling anywhere below the top bar (trackpad or mouse wheel) flips the stack.
+        return false
+    }
     override func scrollWheel(with e: NSEvent) {
         let topRow = (contentView?.bounds.height ?? 0) - 40
         let p = e.locationInWindow
-        // Now with several live activities: scrolling anywhere below the top bar (trackpad or mouse wheel) flips the stack.
         if state.expanded, state.route == .now, p.y <= topRow, NowStack.items.count > 1,
            abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX) {
             if e.phase == .began || e.phase == .mayBegin { stackAcc = 0 }
