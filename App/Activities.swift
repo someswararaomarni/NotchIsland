@@ -399,7 +399,9 @@ enum ClaudeHookInstaller {
     }
 
     static var isInstalled: Bool {
-        (try? String(contentsOf: settingsURL))?.contains("/hook/claude-permission") ?? false
+        // JSONSerialization writes "/" as "\/", so check both spellings.
+        guard let t = try? String(contentsOf: settingsURL) else { return false }
+        return t.contains("/hook/claude-permission") || t.contains("\\/hook\\/claude-permission")
     }
 
     /// Adds our hook to ~/.claude/settings.json, keeping everything already there. Backs up first.
@@ -429,7 +431,7 @@ enum ClaudeHookInstaller {
             hooks[event] = groups
         }
         root["hooks"] = hooks
-        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try out.write(to: settingsURL, options: .atomic)
     }
 
@@ -449,7 +451,7 @@ enum ClaudeHookInstaller {
             hooks[event] = groups.isEmpty ? nil : groups
         }
         root["hooks"] = hooks.isEmpty ? nil : hooks
-        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try out.write(to: settingsURL, options: .atomic)
     }
 }
