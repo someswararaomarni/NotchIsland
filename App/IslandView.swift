@@ -1245,6 +1245,9 @@ struct ControlsTab: View {
                 Text("Settings").font(Theme.md(.semibold))
                 Spacer()
                 LoginToggle()
+                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .help("Quit NotchIsland (⌘Q while the island is open)")
             }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {

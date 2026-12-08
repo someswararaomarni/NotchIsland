@@ -225,6 +225,8 @@ final class NotchPanel: NSPanel {
         case 49 where ClipboardUI.shared.isOpen:     // Space: preview the first / close preview
             let ui = ClipboardUI.shared
             withAnimation(Motion.content) { ui.previewID = ui.previewID == nil ? ClipboardHistory.shared.items.first?.id : nil }
+        case 12 where e.modifierFlags.contains(.command):   // ⌘Q quits while the island has focus
+            NSApp.terminate(nil)
         case 53 where ClipboardUI.shared.previewID != nil:
             withAnimation(Motion.content) { ClipboardUI.shared.previewID = nil }
         case 53:                                     // Esc: back from a tool, else close

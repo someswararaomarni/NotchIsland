@@ -203,6 +203,11 @@ struct TopBar: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .contextMenu {
+                Button("Settings…") { ControlsNav.shared.settings = true; withAnimation(Motion.morph) { state.route = .detail(.controls) } }
+                Divider()
+                Button("Quit NotchIsland") { NSApp.terminate(nil) }
+            }
             .padding(.trailing, 16)
         }
     }
