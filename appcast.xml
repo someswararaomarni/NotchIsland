@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.1</title>
+      <pubDate>Tue, 08 Dec 2026 17:15:25 +0000</pubDate>
+      <sparkle:version>202612082244</sparkle:version>
+      <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.1</h3><ul><li><b>Full lyrics view:</b> five synced lines with a karaoke fill on the current line, and a moving wave during instrumental breaks.</li><li><b>Wavy timeline:</b> the progress line moves like a wave while music plays.</li><li><b>Claude approvals:</b> answer in Claude's terminal and the island's card closes right away; quick reasons like "Explain first" now keep Claude working instead of stopping it.</li><li>New Claude Code card, calendar preview and picker, birthday picker, Quit option, and fixes.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.1/NotchIsland-1.4.1.zip" type="application/octet-stream" sparkle:edSignature="0Xa+dyZUG3waN1U+XvUKA/d7eFhvprxX7uhsAW8yfV6T1hXB/Br4+w0M0TdjqHiOh489t5cRVZfMnxDB6Or3Cw==" length="5640265" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.0</title>
       <pubDate>Tue, 08 Dec 2026 16:50:07 +0000</pubDate>
       <sparkle:version>202612082218</sparkle:version>
