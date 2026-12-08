@@ -1,12 +1,13 @@
 cask "notchisland" do
-  version "1.0.0"
-  sha256 "a9a159dd662e9010daa1d99414b40ebb5936c46ae3bc5917f932dfac4d37421d"
+  version "1.1.0"
+  sha256 "4b20ced97ad4bd5877297ac85252d6f79ae373629511468a3f4956e498715050"
 
   url "https://github.com/someswararaomarni/NotchIsland/releases/download/v#{version}/NotchIsland-#{version}.zip"
   name "NotchIsland"
   desc "Dynamic Island for the Mac notch: now playing, live activities, notifications, tools"
   homepage "https://github.com/someswararaomarni/NotchIsland"
 
+  auto_updates true
   depends_on macos: :sonoma
 
   app "NotchIsland.app"

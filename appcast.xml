@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>NotchIsland</title>
+    <link>https://github.com/someswararaomarni/NotchIsland</link>
+    <language>en</language>
+    <item>
+      <title>NotchIsland 1.1.0</title>
+      <pubDate>Tue, 08 Dec 2026 02:27:34 +0000</pubDate>
+      <sparkle:version>202612080756</sparkle:version>
+      <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/someswararaomarni/NotchIsland/releases/tag/v1.1.0</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.1.0/NotchIsland-1.1.0.zip" type="application/octet-stream" sparkle:edSignature="Fz68WRIRdxkMe6HDA3a9fQz9/8k40OVxbUavDVGYD+ogCsKm75AEy+MXAUpACXD0eUU4yqOjpEzhVspveWElBw==" length="3866538" />
+    </item>
+  </channel>
+</rss>
