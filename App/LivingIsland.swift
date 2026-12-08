@@ -604,7 +604,7 @@ struct ToolTile {
         case .shortcuts:
             let sc = ShortcutsStore.shared
             return ToolTile(icon: "bolt.fill", color: Color(red: 0.98, green: 0.45, blue: 0.6), title: "Shortcuts",
-                            sub: sc.running.map { "Running \($0)…" } ?? (sc.pinned.isEmpty ? "Pin your shortcuts" : "\(sc.pinned.count) favourites"))
+                            sub: sc.running.map { "Running \($0)…" } ?? (sc.all.isEmpty ? "Make one in Shortcuts" : "\(sc.all.count) shortcut\(sc.all.count == 1 ? "" : "s")"))
         case .allTools:
             return ToolTile(icon: "square.grid.3x3.fill", color: .white, title: "All tools",
                             sub: "\(HubConfig.shared.unpinned.count) more")

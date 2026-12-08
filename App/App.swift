@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = Updater.shared   // daily background update checks
         _ = CalendarStore.shared
         _ = ClipboardHistory.shared
+        _ = ShortcutsStore.shared   // load the Shortcuts list early so the Hub tile and page are ready
         // Debug: NI_EDIT=/path/to.png opens the screenshot editor on launch.
         if let path = ProcessInfo.processInfo.environment["NI_EDIT"] { EditorWindow.show(URL(fileURLWithPath: path)) }
         // Upgrade an older NotchIsland hook (installed earlier via Set Up) to the version that reports the app.

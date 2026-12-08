@@ -137,9 +137,12 @@ final class ShortcutsStore: ObservableObject {
     func reload() {
         DispatchQueue.global().async {
             let names = Self.cli(["list"]).out.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
-            DispatchQueue.main.async { self.all = names.sorted() }
+            DispatchQueue.main.async { let n = names.sorted(); if n != self.all { self.all = n } }
         }
     }
+
+    /// What the page shows: pinned first, then the rest of your shortcuts.
+    var ordered: [String] { pinned.filter(all.contains) + all.filter { !pinned.contains($0) } }
 
     func toggle(_ name: String) {
         if let i = pinned.firstIndex(of: name) { pinned.remove(at: i) }
@@ -165,70 +168,81 @@ final class ShortcutsStore: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
         p.arguments = args
-        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+        let pipe = Pipe(), err = Pipe(); p.standardOutput = pipe; p.standardError = err
         do { try p.run() } catch { return (false, "") }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return (p.terminationStatus == 0, String(data: data, encoding: .utf8) ?? "")
+        let out = String(data: data, encoding: .utf8) ?? ""
+        return (p.terminationStatus == 0, out)
     }
 }
 
 struct ShortcutsPage: View {
     @ObservedObject var store = ShortcutsStore.shared
     @ObservedObject private var tint = Tint.shared
-    @State private var picking = false
+    private let refresh = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(store.pinned, id: \.self) { name in
-                    let running = store.running == name
-                    Button { store.run(name) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if running { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "bolt.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(tint.color) }
-                            Spacer(minLength: 2)
-                            Text(name).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                            Text(running ? "Running…" : (store.result[name] ?? "Click to run")).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
-                        .background(GlassTile(tint: running ? tint.color : nil))
+        Group {
+            if store.all.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "bolt.fill").font(.system(size: 24)).foregroundStyle(tint.color)
+                    Text("No shortcuts yet").font(Theme.lg())
+                    Text("Make one in the Shortcuts app and it appears here automatically.").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    Button { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) } label: {
+                        Label("Open Shortcuts", systemImage: "arrow.up.forward.app")
                     }
-                    .buttonStyle(TileStyle())
-                    .contextMenu { Button("Unpin") { store.toggle(name) } }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
-                if store.pinned.count < ShortcutsStore.maxPinned {
-                    Button { store.reload(); picking.toggle() } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
-                            Spacer(minLength: 2)
-                            Text("Add shortcut").font(Theme.md(.semibold)).foregroundStyle(Theme.ink2)
-                            Text("\(store.pinned.count) of \(ShortcutsStore.maxPinned)").font(Theme.sm()).foregroundStyle(Theme.ink3)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
-                    }
-                    .buttonStyle(TileStyle())
-                }
-            }
-            if picking {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        if store.all.isEmpty {
-                            Text("No shortcuts yet. Make one in the Shortcuts app and it appears here.").font(Theme.sm()).foregroundStyle(Theme.ink2)
-                            Button { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) } label: {
-                                Label("Open Shortcuts", systemImage: "arrow.up.forward.app")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(showsIndicators: false) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                        ForEach(store.ordered, id: \.self) { name in tile(name) }
+                        Button { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
+                                Spacer(minLength: 2)
+                                Text("New shortcut").font(Theme.md(.semibold)).foregroundStyle(Theme.ink2)
+                                Text("Opens Shortcuts").font(Theme.sm()).foregroundStyle(Theme.ink3)
                             }
-                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
                         }
-                        ForEach(store.all, id: \.self) { n in
-                            SelectPill(title: n, selected: store.pinned.contains(n)) { Haptics.tick(); store.toggle(n) }
-                        }
+                        .buttonStyle(TileStyle())
                     }
                 }
             }
+        }
+        .onAppear { store.reload() }
+        .onReceive(refresh) { _ in store.reload() }
+    }
+
+    private func tile(_ name: String) -> some View {
+        let running = store.running == name
+        let pinned = store.pinned.contains(name)
+        return Button { store.run(name) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    if running { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "bolt.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(tint.color) }
+                    Spacer()
+                    if pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.ink3) }
+                }
+                Spacer(minLength: 2)
+                Text(name).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(running ? "Running…" : (store.result[name] ?? "Click to run")).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
+            .background(GlassTile(tint: running ? tint.color : nil))
+        }
+        .buttonStyle(TileStyle())
+        .contextMenu {
+            Button(pinned ? "Unpin" : "Pin to front") { store.toggle(name) }
+                .disabled(!pinned && store.pinned.count >= ShortcutsStore.maxPinned)
+            Button("Edit in Shortcuts") { NSWorkspace.shared.open(URL(string: "shortcuts://open-shortcut?name=\(name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name)")!) }
         }
     }
 }
