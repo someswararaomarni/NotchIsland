@@ -25,8 +25,8 @@ enum LivingLayout {
         case .detail: return CGSize(width: 640, height: 268)
         }
     }
-    static let hubSize = CGSize(width: 640, height: 214)
-    static let max = CGSize(width: 640, height: 268)
+    static let hubSize = CGSize(width: 680, height: 254)
+    static let max = CGSize(width: 680, height: 296)
 }
 
 enum NowContent: Equatable {
@@ -649,13 +649,13 @@ struct ToolTileView: View {
                             .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
                     }
                 }
-                Spacer(minLength: 2)
+                Spacer(minLength: 6)
                 Text(headline(t)).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(subline(t)).font(page == .clipboard && !clip.items.isEmpty ? .system(size: 10.5 * Appearance.shared.textScale, design: .monospaced) : Theme.sm())
                     .foregroundStyle(Theme.ink2).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: compact ? 64 : 70, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(live ? tint.color.opacity(0.12) : Theme.chip))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(live ? tint.color.opacity(0.7) : Color.clear, lineWidth: 1))
