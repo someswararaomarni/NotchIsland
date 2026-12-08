@@ -110,6 +110,7 @@ struct CalendarTab: View {
     @State private var showDone = false
     @State private var confirmReminder: String?
     @State private var selectedDay = 0
+    @State private var picking = false
 
     var body: some View {
         content.onAppear { cal.syncNow(); cal.reload() }   // fresh data whenever the page opens
@@ -257,37 +258,95 @@ struct CalendarTab: View {
     }
 
     private var addBox: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Tint.shared.color)
+                Image(systemName: "plus.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.shared.color)
                 TextField("Add an event, e.g. Lunch with Rita tomorrow 1pm", text: $text)
                     .textFieldStyle(.plain).font(Theme.md(.regular))
-                    .onSubmit { cal.addEvent(from: text); text = "" }
-                Text("⏎").font(.system(size: 10)).foregroundStyle(Theme.ink3)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.ink3.opacity(0.5)))
+                    .onSubmit { add() }
+                if !text.isEmpty {
+                    Text("⏎ Add").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink2)
+                        .padding(.horizontal, 6).frame(height: 18)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                }
             }
-            .padding(.horizontal, 10).frame(height: 30)
-            .background(GlassTile(tint: nil, radius: 9))
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(GlassTile(tint: cal.parse(text) != nil ? Tint.shared.color : nil, radius: 9))
             if let d = cal.parse(text) {
+                // Live preview: what Return will create, styled like the island's chips.
                 HStack(spacing: 6) {
-                    Image(systemName: "calendar.badge.plus").font(.system(size: 10)).foregroundStyle(Tint.shared.color)
-                    Text("\(d.title) · \(Self.when(d))").font(Theme.sm(.semibold)).foregroundStyle(Tint.shared.color).lineLimit(1)
-                    Menu {
-                        ForEach(cal.writableCalendars, id: \.calendarIdentifier) { c in
-                            Button(c.title + " (\(c.source.title))") { cal.choose(c) }
+                    Text(d.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    previewChip(icon: "calendar", text: Self.dayText(d))
+                    previewChip(icon: "clock", text: Self.timeText(d))
+                    Button { withAnimation(Motion.content) { picking.toggle() } } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(cal.chosenCalendar.map { Color(cgColor: $0.cgColor) } ?? Tint.shared.color).frame(width: 7, height: 7)
+                            Text(cal.chosenCalendar?.title ?? "Calendar").font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                            Image(systemName: picking ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
                         }
-                    } label: {
-                        Text("in \(cal.chosenCalendar?.title ?? "Calendar") ▾").font(Theme.sm(.semibold))
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .foregroundStyle(Theme.ink)
+                        .background(Capsule().fill(Color.white.opacity(picking ? 0.16 : 0.08)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14)))
+                        .fixedSize()
                     }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .buttonStyle(PressableStyle())
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 4)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                if picking {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(cal.writableCalendars, id: \.calendarIdentifier) { c in
+                                let on = c.calendarIdentifier == cal.chosenCalendar?.calendarIdentifier
+                                Button { Haptics.tick(); cal.choose(c); withAnimation(Motion.content) { picking = false } } label: {
+                                    HStack(spacing: 5) {
+                                        Circle().fill(Color(cgColor: c.cgColor)).frame(width: 8, height: 8)
+                                        Text(c.title).font(.system(size: 11, weight: on ? .bold : .medium))
+                                        Text(c.source.title).font(.system(size: 9.5)).foregroundStyle(Theme.ink3)
+                                        if on { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)) }
+                                    }
+                                    .padding(.horizontal, 9).frame(height: 24)
+                                    .foregroundStyle(Theme.ink)
+                                    .background(Capsule().fill(on ? Color(cgColor: c.cgColor).opacity(0.25) : Color.white.opacity(0.06)))
+                                    .overlay(Capsule().strokeBorder(on ? Color(cgColor: c.cgColor).opacity(0.7) : Color.white.opacity(0.12)))
+                                }
+                                .buttonStyle(PressableStyle())
+                            }
+                        }
+                        .padding(.leading, 4)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             } else if !cal.lastMessage.isEmpty {
-                Text(cal.lastMessage).font(Theme.sm()).foregroundStyle(Theme.green).lineLimit(1).padding(.leading, 4)
+                Label(cal.lastMessage, systemImage: "checkmark.circle.fill").font(Theme.sm(.semibold)).foregroundStyle(Theme.green).lineLimit(1).padding(.leading, 4)
             }
         }
+    }
+
+    private func add() { cal.addEvent(from: text); text = ""; picking = false }
+
+    private func previewChip(icon: String, text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 9, weight: .semibold)).foregroundStyle(Tint.shared.color)
+            Text(text).font(.system(size: 10.5, weight: .semibold)).monospacedDigit().lineLimit(1)
+        }
+        .padding(.horizontal, 8).frame(height: 20)
+        .foregroundStyle(Theme.ink)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .fixedSize()
+    }
+
+    static func dayText(_ d: CalendarStore.Draft) -> String {
+        let c = Calendar.current
+        if c.isDateInToday(d.start) { return "Today" }
+        if c.isDateInTomorrow(d.start) { return "Tomorrow" }
+        return d.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+    static func timeText(_ d: CalendarStore.Draft) -> String {
+        let t = "\(d.start.formatted(date: .omitted, time: .shortened)) – \(d.end.formatted(date: .omitted, time: .shortened))"
+        return d.hasTime ? t : "in 1 hour"
     }
 
     private func cardLabel(_ t: String) -> some View {
@@ -328,12 +387,22 @@ struct EventRow: View {
 
     var body: some View {
         let done = cal.isDone(event)
-        HStack(spacing: 8) {
-            Capsule().fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3, height: 28)
+        HStack(spacing: 9) {
+            // Time column, like Calendar's agenda: start in bold, end underneath.
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(event.isAllDay ? "All day" : event.startDate.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
+                if !event.isAllDay {
+                    Text(event.endDate.formatted(date: .omitted, time: .shortened))
+                        .font(.system(size: 9.5)).monospacedDigit().foregroundStyle(Theme.ink3)
+                }
+            }
+            .frame(width: 58, alignment: .trailing)
+            Capsule().fill(Color(cgColor: event.calendar.cgColor)).frame(width: 3, height: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(event.title ?? "").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(event.title ?? "").font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                     .strikethrough(done, color: Theme.secondary)
-                Text(when).font(.system(size: 10)).foregroundStyle(Theme.secondary)
+                Text(subline).font(.system(size: 10.5)).foregroundStyle(Theme.ink2).lineLimit(1)
             }
             .opacity(done ? 0.5 : 1)
             Spacer(minLength: 4)
@@ -368,6 +437,17 @@ struct EventRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onHover { hover = $0; if !$0 { confirming = false } }
+    }
+
+    /// "in 25 min · Work" / "now · Google" / "Home"
+    private var subline: String {
+        var parts: [String] = []
+        let now = Date()
+        if event.startDate <= now && event.endDate > now { parts.append("now") }
+        else if event.startDate > now, event.startDate.timeIntervalSince(now) < 12 * 3600 { parts.append(Relative.until(event.startDate)) }
+        parts.append(event.calendar.title)
+        if let loc = event.location, !loc.isEmpty { parts.append(loc) }
+        return parts.joined(separator: " · ")
     }
 
     private var when: String {
