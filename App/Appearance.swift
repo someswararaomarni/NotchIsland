@@ -274,3 +274,34 @@ struct GlassTile: View {
                                                    startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
+
+/// Shown while files are dragged over the closed notch.
+struct VaultDropZone: View {
+    var notchHeight: CGFloat
+    @ObservedObject var vault = VaultStore.shared
+    @ObservedObject private var tint = Tint.shared
+    @State private var pulse = false
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer().frame(height: notchHeight)
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(tint.color)
+                    .offset(y: pulse ? 3 : -2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Drop to add to Vault").font(Theme.lg())
+                    Text("\(vault.files.count) files · clears in \(VaultTab.format(vault.remaining))").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(tint.color.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(tint.color.opacity(pulse ? 0.9 : 0.45), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+            .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 18)
+        }
+        .frame(width: 440, height: notchHeight + 96)
+        .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { pulse = true } }
+    }
+}

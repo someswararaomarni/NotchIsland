@@ -181,7 +181,7 @@ struct IslandView: View {
     @Namespace private var artNS
 
     /// Something worth colouring the pill for: media playing or a running task.
-    private var isActive: Bool { music.playing || Pomodoro.shared.isActive || (live.top.map { !$0.finished } ?? false) }
+    private var isActive: Bool { music.playing || Pomodoro.shared.isActive || live.top != nil }
     @ObservedObject private var appearance = Appearance.shared
     @ObservedObject private var controlsNav = ControlsNav.shared
 
@@ -198,6 +198,7 @@ struct IslandView: View {
     static let liveStripHeight: CGFloat = 38
 
     private var size: CGSize {
+        if state.dropping && !state.expanded { return CGSize(width: 440, height: geometry.notchHeight + 96) }
         if state.expanded {
             let now = state.nowContent(live: live, music: music)
             let route: Route = state.route == .now && now == nil ? .hub : state.route
@@ -216,7 +217,10 @@ struct IslandView: View {
 
     private var island: some View {
         ZStack(alignment: .top) {
-            if state.expanded {
+            if state.dropping && !state.expanded {
+                VaultDropZone(notchHeight: geometry.notchHeight)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+            } else if state.expanded {
                 LivingExpanded(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight, artNS: artNS)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
@@ -305,8 +309,8 @@ struct CompactView: View {
             HStack(spacing: 7) {
                 if let a = acts.first {
                     ActivityGlyph(activity: a, size: 18)
-                    (Text(a.title.components(separatedBy: " ").first ?? a.title).foregroundStyle(Theme.ink)
-                     + Text(" · " + shortStatus(a)).foregroundStyle(Theme.ink3))
+                    (Text(a.id == "vault-add" ? (a.finished ? "Added" : "Vault") : (a.title.components(separatedBy: " ").first ?? a.title)).foregroundStyle(Theme.ink)
+                     + Text(shortStatus(a).isEmpty ? "" : " · " + shortStatus(a)).foregroundStyle(Theme.ink3))
                         .lineLimit(1)
                 } else if pomo.isActive {
                     ProgressRing(progress: pomo.progress, color: tint.color, size: 16, line: 2.5) { EmptyView() }
@@ -345,6 +349,7 @@ struct CompactView: View {
     }
 
     private func shortStatus(_ a: LiveActivity) -> String {
+        if a.id == "vault-add" { return a.finished ? "" : "\(Int((a.progress ?? 0) * 100))%" }
         if a.finished { return "Done" }
         if a.id == ScreenRecorder.activityID { return String(a.subtitle.prefix(while: { $0 != " " })) }
         if a.id.hasPrefix(CalendarStore.reminderPrefix) {

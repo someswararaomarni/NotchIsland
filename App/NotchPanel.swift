@@ -12,6 +12,8 @@ final class IslandState: ObservableObject {
     @Published var focused: IslandTab? = nil   // nil = 4-part grid
     @Published var focusedActivity: String? = nil
     @Published var route: Route = .now
+    /// Files are being dragged over the closed island (Vault drop zone is showing).
+    @Published var dropping = false
     var lastPage: Page?
     var onExpandChange: ((Bool) -> Void)?
 
@@ -69,9 +71,20 @@ final class NotchPanel: NSPanel {
         isMovable = false
 
         let root = IslandView(geometry: geometry).environmentObject(state)
-        contentView = NSHostingView(rootView: root)
+        let host = DropHostingView(rootView: AnyView(root))
+        host.panel = self
+        host.registerForDraggedTypes([.fileURL])
+        contentView = host
         state.onExpandChange = { [weak self] expanded in self?.resize(expanded: expanded) }
         reposition()
+        if ProcessInfo.processInfo.environment["NI_DROP"] != nil {   // debug: show the Vault drop zone
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self.dragEntered() }
+            if let files = ProcessInfo.processInfo.environment["NI_DROP_FILES"] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                    self.dropped(files.split(separator: ":").map { URL(fileURLWithPath: String($0)) })
+                }
+            }
+        }
     }
 
     override var canBecomeKey: Bool { true } // allow text fields / clicks
@@ -149,6 +162,28 @@ final class NotchPanel: NSPanel {
         resize(expanded: state.expanded)
     }
 
+    // MARK: Drop files on the closed notch → Vault
+
+    func dragEntered() -> Bool {
+        guard VaultStore.shared.exists, state.route != .detail(.vault) || !state.expanded else { return false }
+        if state.expanded { state.setExpanded(false) }
+        resize(expanded: true)
+        Haptics.tick()
+        withAnimation(Motion.morph) { state.dropping = true }
+        return true
+    }
+    func dragExited() {
+        guard state.dropping else { return }
+        withAnimation(Motion.morph) { state.dropping = false }
+        resize(expanded: false)
+    }
+    func dropped(_ urls: [URL]) {
+        withAnimation(Motion.morph) { state.dropping = false }
+        resize(expanded: false)
+        Feedback.play(.tap)
+        VaultStore.shared.addLive(urls)
+    }
+
     private func resize(expanded: Bool) {
         // Keep the window at expanded size while open; shrink after the collapse animation.
         let size = expanded ? CGSize(width: NotchGeometry.expandedSize.width, height: NotchGeometry.expandedSize.height + IslandView.liveStripHeight)
@@ -160,9 +195,43 @@ final class NotchPanel: NSPanel {
             setFrame(frame, display: true)
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                guard let self, !self.state.expanded else { return }
+                guard let self, !self.state.expanded, !self.state.dropping else { return }
                 self.setFrame(frame, display: true)
             }
         }
+    }
+}
+
+/// Hosting view that also accepts files dragged onto the closed island (for the Vault).
+/// While the island is open, SwiftUI's own drop targets (e.g. the Vault page) handle drops.
+final class DropHostingView: NSHostingView<AnyView> {
+    weak var panel: NotchPanel?
+    private var ours = false
+
+    private func urls(_ info: NSDraggingInfo) -> [URL] {
+        (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if let panel, !urls(sender).isEmpty, panel.dragEntered() { ours = true; return .copy }
+        if panel?.state.dropping == true { ours = true; return .copy }
+        ours = false
+        return super.draggingEntered(sender)
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        ours ? .copy : super.draggingUpdated(sender)
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if ours { ours = false; panel?.dragExited() } else { super.draggingExited(sender) }
+    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        ours ? true : super.prepareForDragOperation(sender)
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard ours else { return super.performDragOperation(sender) }
+        ours = false
+        let list = urls(sender)
+        DispatchQueue.main.async { self.panel?.dropped(list) }
+        return !list.isEmpty
     }
 }

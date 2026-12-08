@@ -164,6 +164,58 @@ final class VaultStore: ObservableObject {
         reload()
     }
 
+    /// Copies files in the background and shows it as a live activity: a progress ring while copying,
+    /// then "Added to Vault".
+    func addLive(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        if !exists { create() }
+        let id = "vault-add"
+        let names = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count) files"
+        var a = LiveActivity(id: id, kind: .custom, title: "Adding to Vault", subtitle: names,
+                             icon: "tray.and.arrow.down.fill", color: Color(red: 0.39, green: 0.82, blue: 1))
+        a.progress = 0
+        ActivityCenter.shared.upsert(a)
+        let folder = self.folder
+        DispatchQueue.global(qos: .userInitiated).async {
+            let sizes = urls.map { Self.size(of: $0) }
+            let total = max(sizes.reduce(0, +), 1)
+            var copied: Int64 = 0, added = 0
+            for (i, src) in urls.enumerated() {
+                var dest = folder.appendingPathComponent(src.lastPathComponent)
+                var n = 1
+                while FileManager.default.fileExists(atPath: dest.path) {
+                    dest = folder.appendingPathComponent("\(src.deletingPathExtension().lastPathComponent) \(n)" + (src.pathExtension.isEmpty ? "" : ".\(src.pathExtension)"))
+                    n += 1
+                }
+                if (try? FileManager.default.copyItem(at: src, to: dest)) != nil { added += 1 }
+                copied += sizes[i]
+                let p = Double(copied) / Double(total), name = src.lastPathComponent
+                DispatchQueue.main.async { ActivityCenter.shared.update(id) { $0.progress = p; $0.subtitle = name } }
+            }
+            DispatchQueue.main.async {
+                self.reload()
+                var done = LiveActivity(id: id, kind: .custom,
+                                        title: added == urls.count ? "Added to Vault" : "Added \(added) of \(urls.count)",
+                                        subtitle: "\(names) · clears in \(VaultTab.format(self.remaining))",
+                                        icon: "checkmark", color: Theme.green)
+                done.progress = 1
+                done.finished = true
+                SystemActivities.flash(done, seconds: 4)
+            }
+        }
+    }
+
+    private static func size(of url: URL) -> Int64 {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return 1 }
+        if !isDir.boolValue { return Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 1) }
+        var sum: Int64 = 0
+        if let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let f as URL in e { sum += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }
+        return max(sum, 1)
+    }
+
     func remove(_ url: URL) { try? FileManager.default.removeItem(at: url); reload() }
 
     func clear() {
