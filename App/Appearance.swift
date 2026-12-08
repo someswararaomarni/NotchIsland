@@ -262,6 +262,13 @@ struct PulseDot: View {
 
 /// "in 25 min" / "now" / "4:30 PM".
 enum Relative {
+    static func ago(_ d: Date) -> String {
+        let m = Int(-d.timeIntervalSinceNow / 60)
+        if m < 1 { return "now" }
+        if m < 60 { return "\(m)m" }
+        if m < 60 * 24 { return "\(m / 60)h" }
+        return "\(m / 1440)d"
+    }
     static func until(_ d: Date) -> String {
         let m = Int(d.timeIntervalSinceNow / 60)
         if m <= 0 { return "now" }

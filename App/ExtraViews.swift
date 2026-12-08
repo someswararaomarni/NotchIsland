@@ -381,63 +381,252 @@ struct EventRow: View {
 
 // MARK: - Clipboard & note
 
+/// Shared so the panel's keys (Space, Esc, 1–9) can drive the Clipboard page.
+final class ClipboardUI: ObservableObject {
+    static let shared = ClipboardUI()
+    @Published var previewID: UUID?
+    @Published var copiedID: UUID?
+    var isOpen = false
+}
+
+enum ClipKind: String, CaseIterable { case all = "All", text = "Text", link = "Links", image = "Images", code = "Code", color = "Colours" }
+
+extension ClipboardHistory.Item {
+    var kind: ClipKind {
+        if image != nil { return .image }
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.range(of: #"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$"#, options: .regularExpression) != nil { return .color }
+        if let u = URL(string: t), let sc = u.scheme, ["http", "https"].contains(sc), !t.contains(" ") { return .link }
+        let codeHints = ["{", "};", "=>", "func ", "def ", "import ", "const ", "git ", "npm ", "$ ", "</", "()"]
+        if codeHints.contains(where: t.contains) || t.hasPrefix("cd ") || t.hasPrefix("curl ") { return .code }
+        return .text
+    }
+    var hexColor: Color? {
+        guard kind == .color else { return nil }
+        var h = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+        guard let v = Int(h, radix: 16) else { return nil }
+        return Color(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
+    }
+}
+
 struct ClipboardTab: View {
     @ObservedObject var clip = ClipboardHistory.shared
+    @ObservedObject var ui = ClipboardUI.shared
     @AppStorage("quickNote") private var note = ""
-    @State private var copiedID: UUID?
+    @State private var query = ""
+    @State private var filter: ClipKind = .all
+
+    private var items: [ClipboardHistory.Item] {
+        clip.items.filter { i in
+            (filter == .all || i.kind == filter) &&
+            (query.isEmpty || (i.text ?? "image").localizedCaseInsensitiveContains(query))
+        }
+    }
+    private var previewItem: ClipboardHistory.Item? { ui.previewID.flatMap { id in clip.items.first { $0.id == id } } }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("CLIPBOARD · \(clip.items.count)").font(.system(size: 9, weight: .bold)).kerning(0.8)
-                        .foregroundStyle(Theme.secondary)
-                    Spacer()
-                    if !clip.items.isEmpty {
-                        Button("Clear") { clip.clear() }.buttonStyle(SecondaryButtonStyle())
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                    TextField("Search copies", text: $query).textFieldStyle(.plain).font(Theme.md(.regular))
                 }
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 4) {
-                        if clip.items.isEmpty {
-                            Text("Things you copy appear here (kept in memory only)").font(.system(size: 11))
-                                .foregroundStyle(Theme.secondary)
-                        }
-                        ForEach(clip.items) { item in
-                            Button { clip.copy(item); copiedID = item.id } label: {
-                                HStack(spacing: 8) {
-                                    if let img = item.image {
-                                        Image(nsImage: img).resizable().scaledToFill().frame(width: 34, height: 24)
-                                            .clipShape(RoundedRectangle(cornerRadius: 4))
-                                        Text("Image").font(.system(size: 11))
-                                    } else {
-                                        Text(item.text ?? "").font(.system(size: 11)).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 4)
-                                    Text(copiedID == item.id ? "Copied" : item.date.formatted(date: .omitted, time: .shortened))
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(copiedID == item.id ? Theme.green : Theme.secondary)
-                                }
-                                .padding(.horizontal, 8).frame(height: 28)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu { Button("Remove") { clip.remove(item) } }
-                        }
-                    }
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(GlassTile(tint: nil, radius: 8))
+                ForEach(ClipKind.allCases.filter { $0 != .color }, id: \.self) { k in
+                    SelectPill(title: k.rawValue, selected: filter == k) { Haptics.tick(); filter = k }
+                }
+                if !clip.items.isEmpty {
+                    Button("Clear") { clip.clear(); ui.previewID = nil }.buttonStyle(SecondaryButtonStyle())
                 }
             }
-            .frame(maxWidth: .infinity)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("QUICK NOTE").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
-                TextEditor(text: $note)
-                    .font(.system(size: 12))
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+            if items.isEmpty {
+                Text(clip.items.isEmpty ? "Things you copy appear here (kept in memory only)" : "No matches")
+                    .font(Theme.md()).foregroundStyle(Theme.ink2)
+                    .frame(maxWidth: .infinity, minHeight: 96)
+                    .background(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { i, item in card(item, index: i) }
+                    }
+                }
+                .frame(height: 96)
             }
-            .frame(width: 200)
+            if let p = previewItem { preview(p).transition(.opacity.combined(with: .move(edge: .bottom))) }
+            else { noteView.transition(.opacity) }
         }
+        .onAppear { ui.isOpen = true }
+        .onDisappear { ui.isOpen = false; ui.previewID = nil }
+    }
+
+    // MARK: Cards
+
+    private func card(_ item: ClipboardHistory.Item, index: Int) -> some View {
+        let copied = ui.copiedID == item.id, selected = ui.previewID == item.id
+        return Button { copy(item) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                cardBody(item).padding(.trailing, item.kind == .image ? 0 : 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                HStack {
+                    Text(item.kind == .all ? "" : String(item.kind.rawValue.dropLast(item.kind == .code || item.kind == .text ? 0 : 1)))
+                        .font(.system(size: 9, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.1)))
+                        .foregroundStyle(Theme.ink2)
+                    Spacer()
+                    Text(copied ? "Copied ✓" : (index < 9 ? "\(index + 1)" : Relative.ago(item.date)))
+                        .font(.system(size: 9.5, weight: copied ? .bold : .regular))
+                        .foregroundStyle(copied ? Theme.green : Theme.ink3)
+                }
+                .padding(.horizontal, item.kind == .image ? 8 : 0).padding(.bottom, item.kind == .image ? 6 : 0)
+            }
+            .padding(item.kind == .image ? 0 : 9)
+            .frame(width: 136, height: 96)
+            .background(GlassTile(tint: copied || selected ? Tint.shared.color : nil, radius: 11))
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Button { Haptics.tick(); withAnimation(Motion.content) { ui.previewID = selected ? nil : item.id } } label: {
+                    Image(systemName: selected ? "xmark" : "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .bold))
+                        .frame(width: 18, height: 18).background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.45)))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain).padding(6).help("Preview (Space)")
+            }
+        }
+        .buttonStyle(TileStyle())
+        .contextMenu { Button("Preview") { ui.previewID = item.id }; Button("Remove") { clip.remove(item) } }
+    }
+
+    @ViewBuilder private func cardBody(_ item: ClipboardHistory.Item) -> some View {
+        switch item.kind {
+        case .image:
+            if let img = item.image { Image(nsImage: img).resizable().scaledToFill().frame(width: 136, height: 70).clipped() }
+        case .color:
+            VStack(alignment: .leading, spacing: 5) {
+                RoundedRectangle(cornerRadius: 6).fill(item.hexColor ?? .gray).frame(height: 34)
+                Text((item.text ?? "").uppercased()).font(.system(size: 10.5, design: .monospaced))
+            }
+        case .link:
+            let u = URL(string: item.text ?? "")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(u?.host?.replacingOccurrences(of: "www.", with: "") ?? "").font(Theme.md(.semibold)).lineLimit(1)
+                Text(u?.path.isEmpty == false ? String(u!.absoluteString.dropFirst((u!.scheme?.count ?? 0) + 3 + (u!.host?.count ?? 0))) : "")
+                    .font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(2)
+            }
+        case .code:
+            Text(item.text ?? "").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.ink).lineLimit(4)
+        default:
+            Text(item.text ?? "").font(Theme.md(.regular)).foregroundStyle(Theme.ink).lineLimit(4)
+        }
+    }
+
+    // MARK: Preview / note
+
+    private func preview(_ item: ClipboardHistory.Item) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let img = item.image {
+                Image(nsImage: img).resizable().scaledToFit().frame(maxWidth: 200, maxHeight: 108)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(info(item)).font(.system(size: 9.5, weight: .semibold)).kerning(0.5).foregroundStyle(Theme.ink3)
+                    Spacer()
+                    Text("copied " + Relative.ago(item.date)).font(Theme.sm()).foregroundStyle(Theme.ink3)
+                }
+                if item.image == nil {
+                    ScrollView(showsIndicators: false) {
+                        Text(item.text ?? "")
+                            .font(item.kind == .code ? .system(size: 12, design: .monospaced) : Theme.md(.regular))
+                            .foregroundStyle(Theme.ink).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else { Spacer(minLength: 0) }
+                HStack(spacing: 6) {
+                    Button("Copy") { copy(item) }.buttonStyle(PillButtonStyle(fill: Tint.shared.color, height: 26))
+                    if item.image != nil {
+                        Button("Save to Desktop") { save(item, toVault: false) }.buttonStyle(SecondaryButtonStyle())
+                        Button("Add to Vault") { save(item, toVault: true) }.buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        Button("Plain text") { copy(item) }.buttonStyle(SecondaryButtonStyle())
+                        if item.kind == .link, let u = URL(string: item.text ?? "") {
+                            Button("Open") { NSWorkspace.shared.open(u) }.buttonStyle(SecondaryButtonStyle())
+                        }
+                    }
+                    Button("Remove") { withAnimation(Motion.content) { ui.previewID = nil; clip.remove(item) } }
+                        .buttonStyle(SecondaryButtonStyle())
+                    Spacer()
+                    Text("Space / Esc to close").font(Theme.sm()).foregroundStyle(Theme.ink3)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(GlassTile(tint: nil, radius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tint.shared.color.opacity(0.5)))
+    }
+
+    private var noteView: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "square.and.pencil").font(.system(size: 11)).foregroundStyle(Color(red: 0.95, green: 0.88, blue: 0.6)).padding(.top, 2)
+            TextEditor(text: $note)
+                .font(Theme.md(.regular))
+                .foregroundStyle(Color(red: 0.95, green: 0.91, blue: 0.75))
+                .scrollContentBackground(.hidden)
+                .overlay(alignment: .topLeading) {
+                    if note.isEmpty {
+                        Text("Quick note… (autosaves)").font(Theme.md(.regular)).foregroundStyle(Color(red: 0.66, green: 0.61, blue: 0.43))
+                            .padding(.leading, 5).allowsHitTesting(false)
+                    }
+                }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(red: 1, green: 0.95, blue: 0.69).opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(red: 1, green: 0.88, blue: 0.4).opacity(0.2)))
+    }
+
+    // MARK: Actions
+
+    private func copy(_ item: ClipboardHistory.Item) {
+        clip.copy(item)
+        withAnimation(Motion.content) { ui.copiedID = item.id }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { if ui.copiedID == item.id { withAnimation { ui.copiedID = nil } } }
+    }
+
+    private func info(_ item: ClipboardHistory.Item) -> String {
+        if let img = item.image {
+            let rep = img.representations.first
+            let w = rep?.pixelsWide ?? Int(img.size.width), h = rep?.pixelsHigh ?? Int(img.size.height)
+            return "IMAGE · \(w) × \(h)"
+        }
+        let t = item.text ?? ""
+        return "\(item.kind.rawValue.uppercased()) · \(t.count) CHARACTERS"
+    }
+
+    private func save(_ item: ClipboardHistory.Item, toVault: Bool) {
+        guard let img = item.image, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let name = "Clipboard \(item.date.formatted(.dateTime.year().month().day().hour().minute().second())).png"
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
+        if toVault {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+            try? png.write(to: tmp)
+            VaultStore.shared.addLive([tmp])
+        } else {
+            let desk = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+            try? png.write(to: desk)
+            NSWorkspace.shared.activateFileViewerSelecting([desk])
+        }
+        Feedback.play(.done)
+    }
+
+    /// Keys from the panel: 1–9 copy the visible items.
+    static func copyIndex(_ i: Int) {
+        let clip = ClipboardHistory.shared
+        guard clip.items.indices.contains(i) else { return }
+        clip.copy(clip.items[i])
+        withAnimation(Motion.content) { ClipboardUI.shared.copiedID = clip.items[i].id }
     }
 }

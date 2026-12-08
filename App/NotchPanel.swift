@@ -154,12 +154,17 @@ final class NotchPanel: NSPanel {
         case 124: state.navigate(.step(1))           // →
         case 126: state.navigate(.step(-2))          // ↑ previous in the Now stack
         case 125: state.navigate(.step(2))           // ↓ next in the Now stack
+        case 49 where ClipboardUI.shared.isOpen:     // Space: preview the first / close preview
+            let ui = ClipboardUI.shared
+            withAnimation(Motion.content) { ui.previewID = ui.previewID == nil ? ClipboardHistory.shared.items.first?.id : nil }
+        case 53 where ClipboardUI.shared.previewID != nil:
+            withAnimation(Motion.content) { ClipboardUI.shared.previewID = nil }
         case 53:                                     // Esc: back from a tool, else close
             if case .detail = state.route { withAnimation(Motion.morph) { state.route = .hub } }
             else { state.setExpanded(false) }
         default:
             if let c = e.charactersIgnoringModifiers, let n = Int(c), (1...9).contains(n) {
-                state.navigate(.jump(n - 1))
+                if ClipboardUI.shared.isOpen { ClipboardTab.copyIndex(n - 1) } else { state.navigate(.jump(n - 1)) }
             } else { super.keyDown(with: e) }
         }
     }
