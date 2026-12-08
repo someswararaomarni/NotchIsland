@@ -18,11 +18,11 @@ enum LivingLayout {
             case .activity(let a):
                 if a.kind == .agent { return CGSize(width: 560, height: a.detail != nil ? 214 : 186) }
                 return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
-            case .music: return CGSize(width: 680, height: 228)
+            case .music: return CGSize(width: 680, height: 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
             }
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
-        case .detail(.music): return CGSize(width: 680, height: 228)
+        case .detail(.music): return CGSize(width: 680, height: 210)
         case .detail: return CGSize(width: 680, height: 280)
         }
     }
@@ -330,51 +330,67 @@ struct NowMusic: View {
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Source badge + quick links
-            HStack(spacing: 6) {
-                if let icon = AppIcons.icon(for: music.sourceBundle) {
-                    Image(nsImage: icon).resizable().frame(width: 13, height: 13)
-                }
-                Text(source).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
-                Spacer()
-                SourceLinks()
-            }
-            // Artwork + meta
-            HStack(spacing: 14) {
-                Artwork(url: music.artworkURL, size: 64, radius: 16, site: music.site)
-                    .matchedGeometryEffect(id: "art", in: artNS)
-                    .scaleEffect(music.playing ? 1 : 0.94)
-                    .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(music.title).font(Theme.lg()).kerning(-0.3).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
-                    if !detailLine.isEmpty {
-                        Text(detailLine).font(Theme.sm()).foregroundStyle(Theme.ink3).lineLimit(1)
+        // Design A layout: big cover left; details, timeline and controls right.
+        HStack(alignment: .top, spacing: 16) {
+            Artwork(url: music.artworkURL, size: 148, radius: 14, site: music.site)
+                .matchedGeometryEffect(id: "art", in: artNS)
+                .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                .scaleEffect(music.playing ? 1 : 0.95)
+                .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    if let icon = AppIcons.icon(for: music.sourceBundle) {
+                        Image(nsImage: icon).resizable().frame(width: 13, height: 13)
                     }
+                    Text(source).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                    Spacer()
+                    SourceLinks()
                 }
-                Spacer(minLength: 0)
+                Text(music.title).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).kerning(-0.3)
+                    .foregroundStyle(Theme.ink).lineLimit(1).padding(.top, 8)
+                Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
+                if !detailLine.isEmpty {
+                    Text(detailLine).font(Theme.sm()).foregroundStyle(Theme.ink3).lineLimit(1).padding(.top, 2)
+                }
+                Spacer(minLength: 6)
+                ScrubBar()
+                HStack(spacing: 0) {
+                    control("gobackward.10", 15) { music.seek(by: -10) }
+                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
+                    Spacer()
+                    control("backward.fill", 16) { music.command("previous track") }
+                    Spacer()
+                    Button { Haptics.tick(); music.command("playpause") } label: {
+                        Image(systemName: music.playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(tint.color))
+                            .foregroundStyle(tint.onAccent)
+                            .shadow(color: tint.color.opacity(0.45), radius: 8, y: 2)
+                    }
+                    .buttonStyle(PressableStyle())
+                    Spacer()
+                    control("forward.fill", 16) { music.command("next track") }
+                    Spacer()
+                    control("goforward.10", 15) { music.seek(by: 10) }
+                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
+                }
+                .padding(.top, 6)
             }
-            ScrubBar()
-            // Transport
-            HStack(spacing: 18) {
-                Spacer()
-                control("gobackward.10", 15) { music.seek(by: -10) }
-                    .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
-                control("backward.fill", 15) { music.command("previous track") }
-                Button { Haptics.tick(); music.command("playpause") } label: {
-                    Image(systemName: music.playing ? "pause.fill" : "play.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(tint.color))
-                        .foregroundStyle(tint.onAccent)
-                }
-                .buttonStyle(PressableStyle())
-                control("forward.fill", 15) { music.command("next track") }
-                control("goforward.10", 15) { music.seek(by: 10) }
-                    .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
-                Spacer()
+            .frame(height: 148)
+        }
+        // Design C backdrop: the cover, blurred across the whole island.
+        .background(alignment: .leading) {
+            if let url = music.artworkURL {
+                AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                    .frame(width: 760, height: 320)
+                    .blur(radius: 50)
+                    .saturation(1.3)
+                    .opacity(0.55)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.22), .init(color: .black, location: 0.55)], startPoint: .top, endPoint: .bottom))
+                    .offset(x: -40, y: -40)
+                    .allowsHitTesting(false)
             }
         }
     }
