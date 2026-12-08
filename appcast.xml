@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.0</title>
+      <pubDate>Tue, 08 Dec 2026 16:50:07 +0000</pubDate>
+      <sparkle:version>202612082218</sparkle:version>
+      <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.0</h3><ul><li><b>AI agents:</b> approve Claude Code commands, file edits (with a diff) and plans from the island. Allow, Always allow, or tap a reason like "Run tests first" and Claude keeps working. New AI page with your 5-hour window, reset time and last 7 days.</li><li><b>Live Claude card:</b> your prompt, a step-by-step timeline and elapsed time.</li><li><b>System:</b> CPU per core, memory and pressure, network, top apps with Quit, and a battery tile with your charger (MagSafe / USB-C, watts), health and cycles.</li><li><b>Cat companion</b> that follows your pointer, naps, yawns at night and cheers when things finish.</li><li><b>Music:</b> synced lyrics, bars and glow that follow the sound, swipe on the player to skip.</li><li><b>Gestures:</b> scroll down on the notch to open, push up to close.</li><li>The island hides over full-screen video and comes back when you hover the top edge.</li><li>Coloured Shortcuts tiles, a scrolling Hub with every tool, a Quit option, and many fixes (notifications, calendar, hover).</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.0/NotchIsland-1.4.0.zip" type="application/octet-stream" sparkle:edSignature="rWZAYNH8tpLqSNik0g+mzHyh1rlmCQOUg1ADQk+8c7Rwm7gjWv+CilugynXJL7IZptjQTIjxaHSARlpQLvUWCQ==" length="5540627" />
+    </item>
+    <item>
       <title>NotchIsland 1.3.2</title>
       <pubDate>Tue, 08 Dec 2026 10:43:48 +0000</pubDate>
       <sparkle:version>202612081612</sparkle:version>
