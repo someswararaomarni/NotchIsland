@@ -335,12 +335,17 @@ struct NowMusic: View {
     var artNS: Namespace.ID
     var showDetails = false
     @ObservedObject var music = MusicController.shared
+    @ObservedObject private var lyrics = LyricsStore.shared
+    @ObservedObject private var swipe = TrackSwipe.shared
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
         // Design A layout: big cover left; details, timeline and controls right.
         HStack(alignment: .top, spacing: 16) {
             Artwork(url: music.artworkURL, size: 148, radius: 14, site: music.site)
+                .id(swipe.token)
+                .transition(.asymmetric(insertion: .move(edge: swipe.direction >= 0 ? .trailing : .leading).combined(with: .opacity),
+                                        removal: .move(edge: swipe.direction >= 0 ? .leading : .trailing).combined(with: .opacity)))
                 .matchedGeometryEffect(id: "art", in: artNS)
                 .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
                 .scaleEffect(music.playing ? 1 : 0.95)
@@ -352,13 +357,23 @@ struct NowMusic: View {
                     }
                     Text(source).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
                     Spacer()
+                    Button { Haptics.tick(); withAnimation(Motion.content) { lyrics.showing.toggle() } } label: {
+                        Label("Lyrics", systemImage: "quote.bubble.fill").font(Theme.sm(.semibold))
+                            .foregroundStyle(lyrics.showing ? tint.color : Theme.ink2)
+                    }
+                    .buttonStyle(.plain)
                     SourceLinks()
                 }
-                Text(music.title).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).kerning(-0.3)
-                    .foregroundStyle(Theme.ink).lineLimit(1).padding(.top, 8)
-                Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
-                if !detailLine.isEmpty {
-                    Text(detailLine).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
+                if lyrics.showing {
+                    LyricsView().padding(.top, 6).frame(height: 62)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                } else {
+                    Text(music.title).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).kerning(-0.3)
+                        .foregroundStyle(Theme.ink).lineLimit(1).padding(.top, 8)
+                    Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
+                    if !detailLine.isEmpty {
+                        Text(detailLine).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
+                    }
                 }
                 Spacer(minLength: 6)
                 ScrubBar()
@@ -388,6 +403,9 @@ struct NowMusic: View {
             }
             .frame(height: 148)
         }
+        .onAppear { if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
+        .onChange(of: music.title) { _, _ in if lyrics.showing { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
+        .onChange(of: lyrics.showing) { _, on in if on { lyrics.load(title: music.title, artist: music.artist, duration: music.duration) } }
         // Design C backdrop: the cover, blurred across the whole island.
         .background(alignment: .leading) {
             if let url = music.artworkURL {

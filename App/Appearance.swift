@@ -219,26 +219,68 @@ struct ShortcutsPage: View {
         .onReceive(refresh) { _ in store.reload() }
     }
 
-    private func tile(_ name: String) -> some View {
-        let running = store.running == name
-        let pinned = store.pinned.contains(name)
-        return Button { store.run(name) } label: {
+    /// A steady colour for each shortcut (same name → same colour).
+    static func color(for name: String) -> Color {
+        let palette: [Color] = [
+            Color(red: 0.20, green: 0.78, blue: 0.35), Color(red: 1.0, green: 0.62, blue: 0.04), Color(red: 0.37, green: 0.36, blue: 0.90),
+            Color(red: 1.0, green: 0.27, blue: 0.23), Color(red: 0.04, green: 0.52, blue: 1.0), Color(red: 0.75, green: 0.35, blue: 0.95),
+            Color(red: 0.19, green: 0.69, blue: 0.78), Color(red: 1.0, green: 0.22, blue: 0.37), Color(red: 0.64, green: 0.52, blue: 0.37)]
+        let h = name.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
+        return palette[abs(h % palette.count)]
+    }
+
+    private func tile(_ name: String) -> some View { ShortcutTile(name: name) }
+}
+
+/// Gradient tile; while running it fills left to right, then a ✓ pops.
+struct ShortcutTile: View {
+    let name: String
+    @ObservedObject var store = ShortcutsStore.shared
+    @State private var fill: CGFloat = 0
+    @State private var pop = false
+    private var c: Color { ShortcutsPage.color(for: name) }
+    private var running: Bool { store.running == name }
+    private var pinned: Bool { store.pinned.contains(name) }
+
+    var body: some View {
+        Button { store.run(name) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    if running { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "bolt.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(tint.color) }
+                    ZStack {
+                        if running { ProgressView().controlSize(.small).tint(.white) }
+                        else if pop { Image(systemName: "checkmark.circle.fill").font(.system(size: 15, weight: .bold)).transition(.scale.combined(with: .opacity)) }
+                        else { Image(systemName: "bolt.fill").font(.system(size: 13, weight: .bold)) }
+                    }
+                    .foregroundStyle(.white)
                     Spacer()
-                    if pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.ink3) }
+                    if pinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.white.opacity(0.7)) }
                 }
                 Spacer(minLength: 2)
-                Text(name).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(running ? "Running…" : (store.result[name] ?? "Click to run")).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                Text(name).font(Theme.md(.bold)).foregroundStyle(.white).lineLimit(1)
+                Text(running ? "Running…" : (store.result[name] ?? "Click to run")).font(Theme.sm(.medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-            .background(GlassTile(tint: running ? tint.color : nil))
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+            .background {
+                ZStack(alignment: .leading) {
+                    LinearGradient(colors: [c, c.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    GeometryReader { g in Rectangle().fill(Color.white.opacity(0.22)).frame(width: g.size.width * fill) }
+                    LinearGradient(colors: [Color.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22)))
+            .shadow(color: c.opacity(running ? 0.6 : 0.25), radius: running ? 12 : 6, y: 3)
         }
         .buttonStyle(TileStyle())
+        .onChange(of: running) { _, r in
+            if r { fill = 0; withAnimation(.easeInOut(duration: 2.5)) { fill = 0.85 } }
+            else {
+                withAnimation(.easeOut(duration: 0.25)) { fill = 1 }
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.5).delay(0.2)) { pop = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(.easeOut(duration: 0.4)) { fill = 0; pop = false } }
+            }
+        }
         .contextMenu {
             Button(pinned ? "Unpin" : "Pin to front") { store.toggle(name) }
                 .disabled(!pinned && store.pinned.count >= ShortcutsStore.maxPinned)

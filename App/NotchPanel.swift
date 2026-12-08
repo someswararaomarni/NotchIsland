@@ -123,9 +123,14 @@ final class NotchPanel: NSPanel {
         // Now with several live activities: scrolling anywhere below the top bar (trackpad or mouse wheel) flips the stack.
         return false
     }
+    private var gestureAcc: CGFloat = 0
+    private var swipeAcc: CGFloat = 0
+    private var gesturesOn: Bool { UserDefaults.standard.object(forKey: "notchGestures") as? Bool ?? true }
+
     override func scrollWheel(with e: NSEvent) {
         let topRow = (contentView?.bounds.height ?? 0) - 40
         let p = e.locationInWindow
+        if gesturesOn, handleGestures(e, topRow: topRow, at: p) { return }
         if state.expanded, state.route == .now, p.y <= topRow, NowStack.items.count > 1 {
             let raw = abs(e.scrollingDeltaY) >= abs(e.scrollingDeltaX) ? e.scrollingDeltaY : e.scrollingDeltaX
             if e.phase == .began || e.phase == .mayBegin { stackAcc = 0 }
@@ -144,6 +149,36 @@ final class NotchPanel: NSPanel {
             return
         }
         super.scrollWheel(with: e)
+    }
+
+    /// Pull down on the closed notch to open, push up on the top bar to close, swipe sideways on the player to skip.
+    private func handleGestures(_ e: NSEvent, topRow: CGFloat, at p: NSPoint) -> Bool {
+        if e.phase == .began || e.phase == .mayBegin { gestureAcc = 0; swipeAcc = 0 }
+        let fingersDown = e.isDirectionInvertedFromDevice ? e.scrollingDeltaY : -e.scrollingDeltaY   // + = fingers moving down
+        let scale: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
+        if !state.expanded {
+            gestureAcc += fingersDown * scale
+            if gestureAcc > 18 { gestureAcc = 0; state.setExpanded(true) }
+            return true
+        }
+        // Swipe sideways over the music player → next / previous track.
+        let musicShown = state.route == .detail(.music) ||
+            (state.route == .now && state.nowContent(live: ActivityCenter.shared, music: MusicController.shared) == .music)
+        if musicShown, e.hasPreciseScrollingDeltas, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) {
+            swipeAcc += e.scrollingDeltaX
+            if abs(swipeAcc) > 45, Date().timeIntervalSince(lastWheel) > 0.5 {
+                lastWheel = Date()
+                TrackSwipe.shared.skip(swipeAcc < 0 ? 1 : -1)   // fingers left → next
+                swipeAcc = 0
+            }
+            return true
+        }
+        // Push up on the top bar to close.
+        if p.y > topRow, e.hasPreciseScrollingDeltas {
+            gestureAcc += fingersDown
+            if gestureAcc < -28 { gestureAcc = 0; state.setExpanded(false); return true }
+        }
+        return false
     }
 
     /// ← / → switch cards, 1–9 jump, Esc closes. Text fields keep their own keys.

@@ -70,32 +70,47 @@ struct CompanionView: View {
         }
     }
 
+    /// The cat: round head with ears that twitch, eyes that blink, whiskers and a tail that swishes.
     private func body(_ time: Double) -> some View {
         let blink = c.mood == .sleep ? 0.15 : (fmod(time, 4) < 0.12 ? 0.1 : 1)
-        let color = c.mood == .worried ? Theme.orange : tint.color
+        let fur = c.mood == .worried ? Theme.orange : tint.color
+        let dark = Color(red: 0.08, green: 0.06, blue: 0.14)
+        let twitch = fmod(time, 5) < 0.25 ? 12.0 : 0
+        let tail = c.mood == .music ? sin(time * 7) * 28 : (c.mood == .sleep ? 8 : sin(time * 1.6) * 14)
         return ZStack {
-            UnevenRoundedRectangle(topLeadingRadius: size * 0.55, bottomLeadingRadius: size * 0.4,
-                                   bottomTrailingRadius: size * 0.4, topTrailingRadius: size * 0.55, style: .continuous)
-                .fill(LinearGradient(colors: [color.opacity(0.95), color.opacity(0.55)], startPoint: .top, endPoint: .bottom))
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: size * 0.55, bottomLeadingRadius: size * 0.4,
-                                                bottomTrailingRadius: size * 0.4, topTrailingRadius: size * 0.55, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.8))
-                .frame(width: size, height: size * 0.82)
-            // eyes
-            HStack(spacing: size * 0.22) {
+            Capsule().fill(fur.opacity(0.85)).frame(width: size * 0.14, height: size * 0.6)
+                .rotationEffect(.degrees(40 + tail), anchor: .bottom)
+                .offset(x: size * 0.48, y: size * 0.02)
+            ForEach([-1.0, 1.0], id: \.self) { side in
+                Triangle().fill(fur).frame(width: size * 0.32, height: size * 0.34)
+                    .overlay(Triangle().fill(Color.pink.opacity(0.55)).frame(width: size * 0.16, height: size * 0.17).offset(y: size * 0.05))
+                    .rotationEffect(.degrees(side * (18 + (side > 0 ? twitch : 0))))
+                    .offset(x: side * size * 0.26, y: -size * 0.34)
+            }
+            Ellipse()
+                .fill(LinearGradient(colors: [fur, fur.opacity(0.65)], startPoint: .top, endPoint: .bottom))
+                .overlay(Ellipse().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.7))
+                .frame(width: size * 0.92, height: size * 0.78)
+            HStack(spacing: size * 0.24) {
                 ForEach(0..<2, id: \.self) { _ in
-                    Capsule().fill(Color(red: 0.08, green: 0.06, blue: 0.14))
-                        .frame(width: size * 0.13, height: size * 0.2 * blink)
+                    Capsule().fill(dark).frame(width: size * 0.12, height: size * 0.2 * blink)
                 }
             }
-            .offset(x: c.mood == .music ? CGFloat(sin(time * 3.5)) * 1.2 : 0, y: -size * 0.06)
-            // mouth
-            mouth.offset(y: size * 0.16)
-            // wave hand
+            .offset(x: c.mood == .music ? CGFloat(sin(time * 3.5)) * 1.2 : 0, y: -size * 0.05)
+            Triangle().fill(Color.pink).frame(width: size * 0.09, height: size * 0.06).rotationEffect(.degrees(180)).offset(y: size * 0.08)
+            ForEach([-1.0, 1.0], id: \.self) { side in
+                VStack(spacing: size * 0.05) {
+                    Capsule().fill(Color.white.opacity(0.55)).frame(width: size * 0.26, height: 0.7)
+                    Capsule().fill(Color.white.opacity(0.55)).frame(width: size * 0.26, height: 0.7)
+                }
+                .rotationEffect(.degrees(side * -8))
+                .offset(x: side * size * 0.5, y: size * 0.12)
+            }
+            mouth.offset(y: size * 0.18)
             if c.mood == .wave {
-                Capsule().fill(color).frame(width: size * 0.16, height: size * 0.34)
+                Capsule().fill(fur).frame(width: size * 0.16, height: size * 0.32)
                     .rotationEffect(.degrees(sin(time * 12) * 25), anchor: .bottom)
-                    .offset(x: size * 0.58, y: -size * 0.14)
+                    .offset(x: -size * 0.58, y: -size * 0.06)
             }
         }
         .offset(y: bob(time))
@@ -151,11 +166,17 @@ struct CompanionRow: View {
             CompanionView(size: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Companion").font(Theme.md(.semibold))
-                Text("A little friend by the notch: waves hello, naps when you're away, cheers when things finish")
+                Text("A little cat by the notch: waves hello, naps when you're away, nods to music, cheers when things finish")
                     .font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
             }
             Spacer()
             GlassSwitch(isOn: Binding(get: { c.enabled }, set: { c.enabled = $0; if $0 { c.react(.wave, for: 3) } }))
         }
+    }
+}
+
+struct Triangle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY)); p.closeSubpath(); return p
     }
 }

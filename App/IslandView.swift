@@ -185,6 +185,7 @@ struct IslandView: View {
     @ObservedObject private var appearance = Appearance.shared
     @ObservedObject private var controlsNav = ControlsNav.shared
     @ObservedObject private var companionState = Companion.shared
+    @ObservedObject private var audioLevels = AudioLevels.shared
     @AppStorage("captureKind") private var captureRecordMode = false   // so the island resizes for the recording options
 
     var body: some View {
@@ -207,7 +208,7 @@ struct IslandView: View {
             return LivingLayout.size(route: route, now: now)
         }
         // Room for a name + status on each side when something is active (design A pill).
-        let extra: CGFloat = (isActive ? 110 : 0) + (Companion.shared.enabled ? (isActive ? 26 : 60) : 0)
+        let extra: CGFloat = (isActive ? 110 : 0) + (Companion.shared.enabled ? (isActive ? 44 : 64) : 0)
         return CGSize(width: geometry.collapsedSize.width + extra, height: geometry.notchHeight)
     }
 
@@ -264,7 +265,8 @@ struct IslandView: View {
                     .fill(tint.color)
                     .frame(width: max(0, size.width - 48), height: 2)
                     .shadow(color: tint.color, radius: 5)
-                    .opacity(breathe ? 0.95 : 0.6)
+                    .opacity(audioLevels.active ? Double(0.55 + 0.45 * audioLevels.bass) : (breathe ? 0.95 : 0.6))
+                    .shadow(color: tint.color.opacity(audioLevels.active ? Double(audioLevels.bass) : 0), radius: 10)
                     .padding(.bottom, 0.5)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -409,11 +411,21 @@ enum AppIcons {
 struct Equalizer: View {
     @State private var phase = false
     @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var audio = AudioLevels.shared
     var body: some View {
         HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<4) { i in
-                Capsule().fill(tint.color)
-                    .frame(width: 3, height: phase ? [10, 14, 7, 12][i] : [5, 8, 12, 6][i])
+            if audio.active {
+                // Real sound: one bar per frequency band.
+                ForEach(0..<4) { i in
+                    Capsule().fill(tint.color)
+                        .frame(width: 3, height: 3 + 11 * CGFloat(audio.bands[[0, 1, 2, 3][i]]))
+                }
+                .animation(.easeOut(duration: 0.08), value: audio.bands)
+            } else {
+                ForEach(0..<4) { i in
+                    Capsule().fill(tint.color)
+                        .frame(width: 3, height: phase ? [10, 14, 7, 12][i] : [5, 8, 12, 6][i])
+                }
             }
         }
         .frame(height: 14)
@@ -1233,6 +1245,8 @@ struct ControlsTab: View {
                 VStack(alignment: .leading, spacing: 12) {
                     AppearanceRow()
                     CompanionRow()
+                    Divider().overlay(Theme.hairline)
+                    MusicExtrasRow()
                     Divider().overlay(Theme.hairline)
                     HapticsRow()
                     FeedbackRow()
