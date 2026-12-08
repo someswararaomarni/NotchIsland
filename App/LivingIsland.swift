@@ -369,7 +369,7 @@ struct NowMusic: View {
                     .foregroundStyle(Theme.ink).lineLimit(1).padding(.top, 8)
                 Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
                 if !detailLine.isEmpty {
-                    Text(detailLine).font(Theme.sm()).foregroundStyle(Theme.ink3).lineLimit(1).padding(.top, 2)
+                    Text(detailLine).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 2)
                 }
                 Spacer(minLength: 6)
                 ScrubBar()
@@ -493,7 +493,7 @@ struct ScrubBar: View {
                 Text(SongProgress.time(pos)).frame(width: 36, alignment: .leading)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.btnSec)
+                        Capsule().fill(Color.white.opacity(0.18))
                         Capsule().fill(tint.color).frame(width: max(0, g.size.width * frac))
                         Circle().fill(.white)
                             .frame(width: hover || dragging != nil ? 12 : 0, height: hover || dragging != nil ? 12 : 0)
@@ -510,8 +510,9 @@ struct ScrubBar: View {
                 .frame(height: 14)
                 Text(SongProgress.time(music.duration)).frame(width: 36, alignment: .trailing)
             }
-            .font(.system(size: 11, weight: .medium).monospacedDigit())
-            .foregroundStyle(Theme.ink3)
+            .font(.system(size: 11.5 * Appearance.shared.textScale, weight: .semibold).monospacedDigit())
+            .foregroundStyle(Theme.ink.opacity(0.92))
+            .shadow(color: .black.opacity(0.6), radius: 2, y: 1)   // stays readable over bright album colours
         }
         .opacity(music.duration > 0 ? 1 : 0)
     }
