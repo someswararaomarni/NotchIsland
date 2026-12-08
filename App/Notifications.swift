@@ -236,15 +236,60 @@ enum ReplyService {
                 DispatchQueue.main.async { done(err == nil ? .sent : .failed("Couldn't send. Allow NotchIsland to control Messages in System Settings › Privacy › Automation.")) }
             }
         case "net.whatsapp.WhatsApp", "desktop.WhatsApp":
-            let digits = n.thread.split(separator: "@").first.map(String.init)?.filter(\.isNumber) ?? ""
-            if n.thread.contains("@s.whatsapp.net"), !digits.isEmpty,
-               var c = URLComponents(string: "whatsapp://send") {
-                c.queryItems = [URLQueryItem(name: "phone", value: digits), URLQueryItem(name: "text", value: t)]
-                if let u = c.url, NSWorkspace.shared.open(u) { done(.prefilled); return }
+            // WhatsApp's notifications only carry a private chat id, so do what a person would do:
+            // open WhatsApp, search the chat by name, paste the reply, press Return, then come back.
+            guard AXIsProcessTrusted() else {
+                let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(opts)
+                copyAndOpen(n, t)
+                done(.failed("To send WhatsApp replies from the island, allow NotchIsland in System Settings › Privacy & Security › Accessibility, then try again."))
+                return
             }
-            copyAndOpen(n, t); done(.copied)
+            sendViaWhatsApp(chat: n.title, text: t, bundle: n.bundle, done: done)
         default:
             copyAndOpen(n, t); done(.copied)
+        }
+    }
+
+    /// Types into WhatsApp the way a person would. The text is sent only to the chat named in the notification.
+    private static func sendViaWhatsApp(chat: String, text: String, bundle: String, done: @escaping (Outcome) -> Void) {
+        let previous = NSWorkspace.shared.frontmostApplication
+        let pb = NSPasteboard.general
+        let saved = pb.string(forType: .string)
+        func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
+            let src = CGEventSource(stateID: .combinedSessionState)
+            let d = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true); d?.flags = flags; d?.post(tap: .cghidEventTap)
+            let u = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false); u?.flags = flags; u?.post(tap: .cghidEventTap)
+        }
+        func paste(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); key(9, .maskCommand) }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { done(.failed("WhatsApp isn't installed.")); return }
+        let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: cfg) { _, _ in
+            let q = DispatchQueue.main
+            q.asyncAfter(deadline: .now() + 0.9) {
+                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle else {
+                    done(.failed("WhatsApp didn't come to the front, so nothing was sent.")); return
+                }
+                key(3, .maskCommand)                       // ⌘F search chats
+                q.asyncAfter(deadline: .now() + 0.35) {
+                    key(0, .maskCommand)                   // ⌘A replace an old search
+                    paste(chat)
+                    q.asyncAfter(deadline: .now() + 0.9) {
+                        key(36)                            // Return: open the top result
+                        q.asyncAfter(deadline: .now() + 0.7) {
+                            paste(text)
+                            q.asyncAfter(deadline: .now() + 0.3) {
+                                key(36)                    // Return: send
+                                q.asyncAfter(deadline: .now() + 0.4) {
+                                    pb.clearContents(); if let saved { pb.setString(saved, forType: .string) }
+                                    previous?.activate()
+                                    done(.sent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

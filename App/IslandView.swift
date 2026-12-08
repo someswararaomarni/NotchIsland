@@ -1588,7 +1588,7 @@ struct FeedRow: View {
                     }
                     if replying {
                         HStack(spacing: 6) {
-                            TextField(ReplyService.canSendDirectly(items[0]) ? "Reply to \(name)…" : "Reply to \(name) (opens \(group.appName))…", text: $reply)
+                            TextField(ReplyService.canSendDirectly(items[0]) || group.bundle.lowercased().contains("whatsapp") ? "Reply to \(name)…" : "Reply to \(name) (opens \(group.appName))…", text: $reply)
                                 .textFieldStyle(.plain).font(Theme.md(.regular)).focused($focused)
                                 .onSubmit(send)
                             Button(action: send) {
@@ -1639,7 +1639,7 @@ struct FeedRow: View {
         ReplyService.reply(to: items[0], text: text) { outcome in
             withAnimation(Motion.content) {
                 switch outcome {
-                case .sent: sent = "Sent ✓"; reply = ""; replying = false; Feedback.play(.done)
+                case .sent: sent = "Sent to \(name) ✓"; reply = ""; replying = false; Feedback.play(.done)
                 case .prefilled: sent = "Press Return in \(group.appName)"; reply = ""; replying = false
                 case .copied: sent = "Copied, paste in \(group.appName)"; reply = ""; replying = false
                 case .failed(let why): sent = nil; NotificationStore.shared.lastError = why; Feedback.play(.error)
