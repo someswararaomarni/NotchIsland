@@ -30,6 +30,7 @@ enum LivingLayout {
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
         case .detail(.music): return CGSize(width: 680, height: 210)
         case .detail(.focus): return CGSize(width: 680, height: 226)
+        case .detail(.calendar): return CGSize(width: 680, height: 296)
         case .detail(.controls) where ControlsNav.shared.settings: return CGSize(width: 680, height: 296)
         case .detail(.controls): return CGSize(width: 680, height: 176 + CGFloat(Swift.max(0, DisplayController.shared.screens.count - 1)) * 40)
         case .detail: return CGSize(width: 680, height: 280)

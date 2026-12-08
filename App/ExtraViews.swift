@@ -109,6 +109,7 @@ struct CalendarTab: View {
     @State private var text = ""
     @State private var showDone = false
     @State private var confirmReminder: String?
+    @State private var selectedDay = 0
 
     var body: some View {
         content.onAppear { cal.syncNow(); cal.reload() }   // fresh data whenever the page opens
@@ -126,103 +127,171 @@ struct CalendarTab: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    TextField("Add an event, e.g. Lunch with Rita tomorrow 1pm", text: $text)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 10).frame(height: 28)
-                        .background(Capsule().fill(Color.white.opacity(0.08)))
-                        .onSubmit { cal.addEvent(from: text); text = "" }
-                    if let d = cal.parse(text) {
-                        // Live preview of what Return will create, with the target calendar.
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar.badge.plus").font(.system(size: 10)).foregroundStyle(Theme.accent)
-                            Text("\(d.title) · \(Self.when(d))").font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Menu {
-                                ForEach(cal.writableCalendars, id: \.calendarIdentifier) { c in
-                                    Button(c.title + " (\(c.source.title))") { cal.choose(c) }
-                                }
-                            } label: {
-                                Text("in \(cal.chosenCalendar?.title ?? "Calendar") ▾").font(.system(size: 10, weight: .semibold))
-                            }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                            Text("⏎").font(.system(size: 10)).foregroundStyle(Theme.secondary)
-                        }
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
-                    }
-                    if !cal.lastMessage.isEmpty {
-                        Text(cal.lastMessage).font(.system(size: 10)).foregroundStyle(Theme.green).lineLimit(1)
-                    }
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            if cal.events.isEmpty {
-                                Text("Nothing in the next 7 days").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                            }
-                            ForEach(cal.events.filter { showDone || !cal.isDone($0) }, id: \.eventIdentifier) { e in EventRow(event: e) }
-                            let doneCount = cal.events.filter { cal.isDone($0) }.count
-                            if doneCount > 0 {
-                                Button(showDone ? "Hide done" : "Show \(doneCount) done") { withAnimation(Motion.content) { showDone.toggle() } }
-                                    .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
-                            }
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                dayStrip
+                HStack(alignment: .top, spacing: 10) {
+                    agenda
+                    remindersCard.frame(width: 210)
                 }
-                .frame(maxWidth: .infinity)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("REMINDERS").font(.system(size: 9, weight: .bold)).kerning(0.8).foregroundStyle(Theme.secondary)
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 5) {
-                            if cal.reminders.isEmpty {
-                                Text("All done").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                            }
-                            ForEach(cal.reminders, id: \.calendarItemIdentifier) { r in
-                                HStack(alignment: .top, spacing: 6) {
-                                    Button { withAnimation(Motion.content) { cal.complete(r) } } label: {
-                                        HStack(alignment: .top, spacing: 6) {
-                                            Image(systemName: "circle").font(.system(size: 11))
-                                                .foregroundStyle(Color(cgColor: r.calendar.cgColor))
-                                            Text(r.title ?? "").font(.system(size: 11)).lineLimit(2)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Mark as completed")
-                                    if confirmReminder == r.calendarItemIdentifier {
-                                        Button("Delete?") { withAnimation(Motion.content) { cal.delete(r); confirmReminder = nil } }
-                                            .buttonStyle(.plain).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.red)
-                                    } else {
-                                        Button { confirmReminder = r.calendarItemIdentifier } label: {
-                                            Image(systemName: "trash").font(.system(size: 9))
-                                        }
-                                        .buttonStyle(.plain).foregroundStyle(Theme.secondary)
-                                        .help("Delete reminder")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Menu {
-                        ForEach([0, 10, 15, 30, 60], id: \.self) { m in
-                            Button(m == 0 ? "Off" : "\(m) min before") { cal.leadMinutes = m }
-                        }
-                    } label: {
-                        Label(cal.leadMinutes == 0 ? "Island reminders off" : "Remind \(cal.leadMinutes) min before",
-                              systemImage: "bell.badge")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    Text("Calendars: " + cal.accounts.joined(separator: ", "))
-                        .font(.system(size: 9)).foregroundStyle(Theme.secondary).lineLimit(2)
-                    Button("Add an account…") { CalendarStore.openInternetAccounts() }
-                        .buttonStyle(.plain).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.accent)
-                }
-                .frame(width: 190)
+                .frame(maxHeight: .infinity)
+                addBox
             }
         }
+    }
+
+    // MARK: K1 pieces
+
+    private var days: [Date] {
+        let start = Calendar.current.startOfDay(for: Date())
+        return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
+    }
+    private var selectedDate: Date { days[min(selectedDay, days.count - 1)] }
+    private func events(on d: Date) -> [EKEvent] {
+        cal.events.filter { Calendar.current.isDate($0.startDate, inSameDayAs: d) || ($0.startDate < d && $0.endDate > d) }
+    }
+
+    private var dayStrip: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+                let on = i == selectedDay
+                let has = !events(on: d).filter { !cal.isDone($0) }.isEmpty
+                Button { Haptics.tick(); withAnimation(Motion.content) { selectedDay = i } } label: {
+                    VStack(spacing: 2) {
+                        Text(i == 0 ? "TODAY" : d.formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                            .font(.system(size: 9, weight: .semibold)).kerning(0.4)
+                            .foregroundStyle(on ? Color.white.opacity(0.85) : Theme.ink3)
+                        Text(d.formatted(.dateTime.day())).font(.system(size: 15 * Appearance.shared.textScale, weight: .bold))
+                            .foregroundStyle(on ? .white : Theme.ink)
+                        Circle().fill(on ? Color.white : Tint.shared.color).frame(width: 4, height: 4).opacity(has ? 1 : 0)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? Tint.shared.color : Color.white.opacity(0.04)))
+                }
+                .buttonStyle(PressableStyle())
+            }
+        }
+    }
+
+    private var agenda: some View {
+        let list = events(on: selectedDate)
+        let visible = list.filter { showDone || !cal.isDone($0) }
+        let doneCount = list.filter { cal.isDone($0) }.count
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                cardLabel((selectedDay == 0 ? "Today" : selectedDate.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)))
+                          + " · \(visible.count) event\(visible.count == 1 ? "" : "s")")
+                Spacer()
+                if doneCount > 0 {
+                    Button(showDone ? "Hide done" : "\(doneCount) done") { withAnimation(Motion.content) { showDone.toggle() } }
+                        .buttonStyle(.plain).font(Theme.sm(.semibold)).foregroundStyle(Tint.shared.color)
+                }
+            }
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if visible.isEmpty {
+                        Text(selectedDay == 0 ? "Nothing else today" : "Nothing planned")
+                            .font(Theme.md()).foregroundStyle(Theme.ink2).padding(.top, 6)
+                    }
+                    ForEach(visible, id: \.eventIdentifier) { e in EventRow(event: e) }
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(GlassTile(tint: nil, radius: 12))
+    }
+
+    private var remindersCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                cardLabel("Reminders · \(cal.reminders.count)")
+                Spacer()
+                Menu {
+                    Section("Island reminder before events") {
+                        ForEach([0, 10, 15, 30, 60], id: \.self) { m in
+                            Button((m == 0 ? "Off" : "\(m) min before") + (cal.leadMinutes == m ? "  ✓" : "")) { cal.leadMinutes = m }
+                        }
+                    }
+                    Section("Calendars: " + cal.accounts.joined(separator: ", ")) {
+                        Button("Add an account…") { CalendarStore.openInternetAccounts() }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    if cal.reminders.isEmpty {
+                        Text("All done").font(Theme.md()).foregroundStyle(Theme.ink2).padding(.top, 6)
+                    }
+                    ForEach(cal.reminders, id: \.calendarItemIdentifier) { r in
+                        HStack(alignment: .top, spacing: 7) {
+                            Button { withAnimation(Motion.content) { cal.complete(r) } } label: {
+                                HStack(alignment: .top, spacing: 7) {
+                                    Circle().strokeBorder(Color(cgColor: r.calendar.cgColor), lineWidth: 1.5).frame(width: 13, height: 13).padding(.top, 1)
+                                    Text(r.title ?? "").font(Theme.md(.regular)).foregroundStyle(Theme.ink).lineLimit(2)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help("Mark as completed")
+                            if confirmReminder == r.calendarItemIdentifier {
+                                Button("Delete?") { withAnimation(Motion.content) { cal.delete(r); confirmReminder = nil } }
+                                    .buttonStyle(.plain).font(Theme.sm(.bold)).foregroundStyle(Theme.red)
+                            } else {
+                                Button { confirmReminder = r.calendarItemIdentifier } label: {
+                                    Image(systemName: "trash").font(.system(size: 9))
+                                }
+                                .buttonStyle(.plain).foregroundStyle(Theme.ink3)
+                                .help("Delete reminder")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(GlassTile(tint: nil, radius: 12))
+    }
+
+    private var addBox: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(Tint.shared.color)
+                TextField("Add an event, e.g. Lunch with Rita tomorrow 1pm", text: $text)
+                    .textFieldStyle(.plain).font(Theme.md(.regular))
+                    .onSubmit { cal.addEvent(from: text); text = "" }
+                Text("⏎").font(.system(size: 10)).foregroundStyle(Theme.ink3)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.ink3.opacity(0.5)))
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(GlassTile(tint: nil, radius: 9))
+            if let d = cal.parse(text) {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.plus").font(.system(size: 10)).foregroundStyle(Tint.shared.color)
+                    Text("\(d.title) · \(Self.when(d))").font(Theme.sm(.semibold)).foregroundStyle(Tint.shared.color).lineLimit(1)
+                    Menu {
+                        ForEach(cal.writableCalendars, id: \.calendarIdentifier) { c in
+                            Button(c.title + " (\(c.source.title))") { cal.choose(c) }
+                        }
+                    } label: {
+                        Text("in \(cal.chosenCalendar?.title ?? "Calendar") ▾").font(Theme.sm(.semibold))
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 4)
+            } else if !cal.lastMessage.isEmpty {
+                Text(cal.lastMessage).font(Theme.sm()).foregroundStyle(Theme.green).lineLimit(1).padding(.leading, 4)
+            }
+        }
+    }
+
+    private func cardLabel(_ t: String) -> some View {
+        Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3).lineLimit(1)
     }
 
     static func when(_ d: CalendarStore.Draft) -> String {
