@@ -12,6 +12,8 @@ final class IslandState: ObservableObject {
     @Published var focused: IslandTab? = nil   // nil = 4-part grid
     @Published var focusedActivity: String? = nil
     @Published var route: Route = .now
+    /// Something is full screen on this display (a video, a game…): the closed island hides itself.
+    @Published var fullscreen = false
     /// Files are being dragged over the closed island (Vault drop zone is showing).
     @Published var dropping = false
     var lastPage: Page?
@@ -82,6 +84,7 @@ final class NotchPanel: NSPanel {
             return self.isKeyWindow && self.firstResponder is NSTextView
         }
         reposition()
+        fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkFullscreen() }
         if ProcessInfo.processInfo.environment["NI_DROP"] != nil {   // debug: show the Vault drop zone
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self.dragEntered() }
             if let files = ProcessInfo.processInfo.environment["NI_DROP_FILES"] {
@@ -107,6 +110,29 @@ final class NotchPanel: NSPanel {
 
     /// Mouse wheel (not trackpad) over the top row flips cards; elsewhere it scrolls normally.
     private var stackAcc: CGFloat = 0
+    private var fullscreenTimer: Timer?
+
+    /// Is another app's window covering this whole screen (full-screen video, presentation, game)?
+    private func checkFullscreen() {
+        let screen = islandScreen
+        guard let mainH = NSScreen.screens.first?.frame.height else { return }
+        let f = screen.frame
+        let cg = CGRect(x: f.minX, y: mainH - f.maxY, width: f.width, height: f.height)
+        let me = ProcessInfo.processInfo.processIdentifier
+        var full = false
+        if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            for w in list {
+                guard (w[kCGWindowLayer as String] as? Int) == 0,
+                      (w[kCGWindowOwnerPID as String] as? pid_t) != me,
+                      let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
+                let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+                if abs(r.minX - cg.minX) < 2, abs(r.minY - cg.minY) < 2, abs(r.width - cg.width) < 2, abs(r.height - cg.height) < 2 {
+                    full = true; break
+                }
+            }
+        }
+        if full != state.fullscreen { withAnimation(.easeInOut(duration: 0.25)) { state.fullscreen = full } }
+    }
 
     /// Every event reaches the window here first, before SwiftUI can swallow it.
     override func sendEvent(_ e: NSEvent) {

@@ -90,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // When an agent needs you, pop the island open on its card for a few seconds.
         ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
-            guard let self, let island = self.activeIsland else { return }
+            guard let self, let island = self.activeIsland, !island.state.fullscreen else { return }   // no pop-ups over full-screen video
             Feedback.play(.needsYou)
             island.state.focusedActivity = activity.id
             island.state.setExpanded(true)

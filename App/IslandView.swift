@@ -191,6 +191,9 @@ struct IslandView: View {
     var body: some View {
         VStack(spacing: 0) {
             island
+                // Full screen (video, slides, games): the closed island vanishes; hovering the top edge still opens it.
+                .opacity(state.fullscreen && !state.expanded && !state.dropping ? 0.001 : 1)
+                .animation(.easeInOut(duration: 0.25), value: state.fullscreen)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
