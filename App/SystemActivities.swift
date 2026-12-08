@@ -103,7 +103,7 @@ final class PowerWatcher {
         if let was = wasOnAC, !was, onAC {
             let b = BatteryInfo.read()
             var sub = "\(percent)%"
-            if let w = b.adapterWatts { sub += " · \(w) W charger" }
+            if b.adapterWatts != nil { sub += " · " + b.chargerTitle }
             if let t = b.timeLine, b.charging { sub += " · " + t.lowercased() }
             var a = LiveActivity(id: "power", kind: .custom,
                                  title: b.slowCharger && b.adapterWatts != nil ? "Slow charger" : (charging ? "Charging" : "Connected to power"),

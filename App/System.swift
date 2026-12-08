@@ -63,6 +63,7 @@ final class SystemMonitor: ObservableObject {
             push(&netHistory, down)
         }
         lastNet = (rx, tx, now)
+        HealthCache.shared.refreshIfNeeded()
         battery = BatteryInfo.read()
     }
 
@@ -174,6 +175,9 @@ struct BatteryInfo: Equatable {
     var cycles: Int?
     var health: Int?               // % of the original capacity
     var temperature: Double?       // °C
+    var magSafe = false            // power is coming in through the MagSafe port
+    var appleCharger = false
+    var condition: String?         // "Normal" / "Service Recommended" (from System Information)
 
     static func read() -> BatteryInfo {
         var b = BatteryInfo()
@@ -192,6 +196,7 @@ struct BatteryInfo: Equatable {
         if let ad = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any] {
             if let w = ad[kIOPSPowerAdapterWattsKey] as? Int, w > 0 { b.adapterWatts = w }
             b.adapterName = ad["Name"] as? String
+            b.appleCharger = (ad["Manufacturer"] as? String)?.hasPrefix("Apple") ?? false
         }
         // Live power into the battery: voltage (mV) × current (mA, signed).
         let svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
@@ -205,7 +210,7 @@ struct BatteryInfo: Equatable {
                 if !b.onAC, w < -0.3 { b.drawWatts = -w }
             }
             b.cycles = prop("CycleCount") as? Int
-            // Health like System Settings: nominal full-charge capacity vs. design capacity.
+            // Fallback health if System Information hasn't answered yet: nominal vs. design capacity.
             let data = prop("BatteryData") as? [String: Any]
             let nominal = (data?["NominalChargeCapacity"] as? Int) ?? (prop("NominalChargeCapacity") as? Int) ?? (data?["AppleRawMaxCapacity"] as? Int)
             let design = (data?["DesignCapacity"] as? Int) ?? (prop("DesignCapacity") as? Int)
@@ -216,16 +221,42 @@ struct BatteryInfo: Equatable {
                 b.notChargingReason = reason & 0x80 != 0 ? "Optimised charging" : (reason & 0x4 != 0 ? "Too warm" : "Paused by macOS")
             }
         }
+        if b.onAC { b.magSafe = Self.magSafeConnected() }
+        // Apple's own figures (same as System Settings › Battery › Battery Health), refreshed in the background.
+        if let h = HealthCache.shared.maxCapacity { b.health = h }
+        b.condition = HealthCache.shared.condition
+        if let c = HealthCache.shared.cycles { b.cycles = c }
         return b
+    }
+
+    /// Is the MagSafe 3 port the one supplying power?
+    private static func magSafeConnected() -> Bool {
+        let match: [String: Any] = ["IOPropertyMatch": ["PortTypeDescription": "MagSafe 3"]]
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, match as CFDictionary, &it) == KERN_SUCCESS else { return false }
+        defer { IOObjectRelease(it) }
+        var found = false
+        while case let svc = IOIteratorNext(it), svc != 0 {
+            if let v = IORegistryEntryCreateCFProperty(svc, "ConnectionActive" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool, v { found = true }
+            IOObjectRelease(svc)
+        }
+        return found
     }
 
     /// Weaker than ~60 W on a laptop charges slowly.
     var slowCharger: Bool { (adapterWatts ?? 999) < 45 }
 
+    /// "30 W Apple charger · MagSafe" / "96 W USB-C charger".
+    var chargerTitle: String {
+        let w = adapterWatts.map { "\($0) W " } ?? ""
+        let brand = appleCharger ? "Apple " : ""
+        return "\(w)\(brand)charger · \(magSafe ? "MagSafe" : "USB-C")"
+    }
+
     var chargerLine: String? {
         guard onAC else { return nil }
         var parts: [String] = []
-        if let w = adapterWatts { parts.append("\(w) W charger") } else { parts.append("On power") }
+        parts.append(adapterWatts != nil ? chargerTitle : "On power")
         if let cw = chargingWatts { parts.append("charging at \(Int(cw.rounded())) W") }
         else if let r = notChargingReason { parts.append(r) }
         else if !charging && percent >= 99 { parts.append("Full") }
@@ -300,7 +331,7 @@ struct SystemPage: View {
                 // power flow
                 HStack(spacing: 8) {
                     if b.onAC {
-                        Label(b.adapterWatts.map { "\($0) W charger" } ?? "Charger", systemImage: "powerplug.portrait.fill")
+                        Label(b.chargerTitle, systemImage: b.magSafe ? "bolt.horizontal.circle.fill" : "powerplug.portrait.fill")
                         FlowLine(color: color, active: b.charging)
                         Text(b.chargingWatts.map { "\(Int($0.rounded())) W in" } ?? (b.notChargingReason ?? (b.percent >= 99 ? "Full" : "Not charging")))
                             .font(Theme.sm(.semibold)).foregroundStyle(Theme.ink)
@@ -315,11 +346,12 @@ struct SystemPage: View {
                     }
                 }
                 .font(Theme.sm()).foregroundStyle(Theme.ink2).labelStyle(.titleAndIcon)
-                HStack(spacing: 5) {
-                    if let h = b.health { chip("heart.fill", "Health \(h)%", h < 80 ? Theme.orange : nil) }
-                    if let c = b.cycles { chip("arrow.triangle.2.circlepath", "\(c) cycles") }
-                    if let r = b.notChargingReason { chip("shield.lefthalf.filled", r) }
-                    if let name = b.adapterName, b.onAC { chip("powerplug", name) }
+                HStack(spacing: 6) {
+                    if let h = b.health {
+                        chip("heart.fill", "Health \(h)%" + (b.condition.map { " · \($0)" } ?? ""), h < 80 ? Theme.orange : Theme.red.opacity(0.9))
+                    }
+                    if let c = b.cycles { chip("arrow.triangle.2.circlepath", "\(c) cycles", Color(red: 0.35, green: 0.78, blue: 0.98)) }
+                    if let r = b.notChargingReason { chip("shield.lefthalf.filled", r, Theme.green) }
                 }
             }
         }
@@ -411,10 +443,14 @@ struct SystemPage: View {
     }
 
     private func chip(_ icon: String, _ text: String, _ color: Color? = nil) -> some View {
-        Label(text, systemImage: icon).font(.system(size: 10, weight: .medium)).lineLimit(1)
-            .foregroundStyle(color ?? Theme.ink2)
-            .padding(.horizontal, 6).frame(height: 18)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.07)))
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .bold)).foregroundStyle(color ?? Theme.ink2)
+            Text(text).font(.system(size: 11.5 * Appearance.shared.textScale, weight: .semibold)).foregroundStyle(Theme.ink)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 8).frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.28)))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
     }
 }
 
@@ -553,6 +589,44 @@ struct Spark: View {
                 }
             }
             .animation(.easeOut(duration: 0.4), value: values)
+        }
+    }
+}
+
+
+/// Battery health exactly as System Settings shows it, read from System Information every 10 minutes (off the main thread).
+final class HealthCache {
+    static let shared = HealthCache()
+    private(set) var maxCapacity: Int?
+    private(set) var condition: String?
+    private(set) var cycles: Int?
+    private var last = Date.distantPast
+
+    private init() { refresh() }
+
+    func refreshIfNeeded() { if Date().timeIntervalSince(last) > 600 { refresh() } }
+
+    private func refresh() {
+        last = Date()
+        DispatchQueue.global(qos: .background).async {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+            p.arguments = ["SPPowerDataType", "-json"]
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+            guard (try? p.run()) != nil else { return }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+            guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let items = root["SPPowerDataType"] as? [[String: Any]] else { return }
+            for item in items {
+                guard let h = item["sppower_battery_health_info"] as? [String: Any] else { continue }
+                let maxCap = (h["sppower_battery_health_maximum_capacity"] as? String).flatMap { Int($0.replacingOccurrences(of: "%", with: "")) }
+                let cond = h["sppower_battery_health"] as? String
+                let cyc = h["sppower_battery_cycle_count"] as? Int
+                DispatchQueue.main.async {
+                    self.maxCapacity = maxCap ?? self.maxCapacity
+                    self.condition = cond.map { $0 == "Good" ? "Normal" : $0 } ?? self.condition
+                    self.cycles = cyc ?? self.cycles
+                }
+            }
         }
     }
 }
