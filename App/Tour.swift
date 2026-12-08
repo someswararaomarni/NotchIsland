@@ -61,6 +61,14 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.0", [
+            ("sparkle", "AI agents", "Approve commands, file edits and plans from the island, with one-tap reasons. Usage for the 5-hour window and the week."),
+            ("cpu", "System and battery", "CPU cores, memory, network, top apps, and your charger's watts, health and cycles."),
+            ("cat", "Cat companion", "A little cat by the notch that follows your pointer, naps, yawns and cheers."),
+            ("quote.bubble", "Lyrics and live bars", "Synced lyrics, and bars and glow that move with the music."),
+            ("hand.draw", "Gestures", "Scroll down to open, up to close, swipe on the player to skip."),
+            ("rectangle.on.rectangle.slash", "Stays out of full screen", "The island hides over full-screen video and comes back on hover."),
+        ]),
         ("1.3.2", [
             ("arrow.clockwise", "Check now works every time", "Updates › Check now always checks and always sees the newest version."),
         ]),
