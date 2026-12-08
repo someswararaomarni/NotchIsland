@@ -184,6 +184,7 @@ struct IslandView: View {
     private var isActive: Bool { music.playing || Pomodoro.shared.isActive || live.top != nil }
     @ObservedObject private var appearance = Appearance.shared
     @ObservedObject private var controlsNav = ControlsNav.shared
+    @AppStorage("captureKind") private var captureRecordMode = false   // so the island resizes for the recording options
 
     var body: some View {
         VStack(spacing: 0) {
@@ -935,53 +936,80 @@ struct ScreenshotsTab: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                SelectPill(title: "Screenshot", icon: "camera", selected: !recordMode) { recordMode = false }
-                SelectPill(title: "Record", icon: "record.circle", selected: recordMode, tint: Theme.red) { recordMode = true }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                actionTile(.full, icon: "rectangle.inset.filled", title: "Full screen", sub: "Saved & copied", key: "⇧⌘3")
+                actionTile(.area, icon: "rectangle.dashed", title: "Area", sub: "Drag a box", key: "⇧⌘4")
+                actionTile(.window, icon: "macwindow", title: "Window", sub: "Click a window", key: nil)
+                Button { Haptics.tick(); withAnimation(Motion.content) { recordMode.toggle() } } label: {
+                    tileBody(icon: rec.isRecording ? "stop.circle.fill" : "record.circle", iconColor: Theme.red, title: "Record",
+                             sub: recordMode ? "Hide options" : "\(rec.quality.label)\(rec.systemAudio ? " · sound" : "")\(rec.microphone ? " · mic" : "")",
+                             key: nil, tint: recordMode || rec.isRecording ? Theme.red : nil)
+                }
+                .buttonStyle(TileStyle())
             }
-            if recordMode { RecordPanel() } else { shots }
+            if recordMode {
+                RecordPanel()
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(GlassTile(tint: nil, radius: 12))
+                    .transition(.opacity)
+            } else {
+                shelf.transition(.opacity)
+            }
         }
     }
 
-    private var shots: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ForEach(CaptureMode.allCases) { m in
-                    Button { mode = m } label: {
-                        Label(m.rawValue, systemImage: icon(m))
-                    }
-                    .buttonStyle(PillButtonStyle(fill: mode == m ? Theme.cardHi : Theme.card,
-                                                 fg: mode == m ? .white : Theme.secondary))
-                    .overlay(Capsule().strokeBorder(mode == m ? Theme.accent : .clear, lineWidth: 1.5))
-                }
-                Spacer()
-                Button {
-                    state.setExpanded(false)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        store.capture(mode) { toast = "Saved & copied" }
-                    }
-                } label: { Label("Capture", systemImage: "camera.fill") }
-                .buttonStyle(PillButtonStyle(fill: Theme.accent))
-            }
+    private func actionTile(_ m: CaptureMode, icon: String, title: String, sub: String, key: String?) -> some View {
+        Button {
+            Haptics.tick()
+            mode = m
+            state.setExpanded(false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.capture(m) { toast = "Saved & copied" } }
+        } label: {
+            tileBody(icon: icon, iconColor: Tint.shared.color, title: title, sub: sub, key: key, tint: mode == m ? Tint.shared.color : nil)
+        }
+        .buttonStyle(TileStyle())
+    }
 
+    private func tileBody(icon: String, iconColor: Color, title: String, sub: String, key: String?, tint: Color?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text("RECENT · \(store.recent.count)/\(ScreenshotStore.limit)")
-                    .font(.system(size: 10, weight: .semibold)).kerning(0.6)
-                Text("drag into any app").font(.system(size: 10))
+                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(iconColor)
                 Spacer()
-                Text(toast).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.green)
+                if let key {
+                    Text(key).font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.ink3)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.ink3.opacity(0.5)))
+                }
             }
-            .foregroundStyle(Theme.secondary)
+            Spacer(minLength: 4)
+            Text(title).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            Text(sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 70, maxHeight: 70, alignment: .leading)
+        .background(GlassTile(tint: tint, radius: 12))
+    }
 
+    private var shelf: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("RECENT · \(store.recent.count)  ·  DRAG INTO ANY APP")
+                    .font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+                Spacer()
+                if !toast.isEmpty { Text(toast).font(Theme.sm(.semibold)).foregroundStyle(Theme.green) }
+                Button { NSWorkspace.shared.open(store.folder) } label: { Label("Open folder", systemImage: "folder") }
+                    .buttonStyle(.plain).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2)
+            }
             if store.recent.isEmpty {
-                Text("No screenshots yet. Press Capture.")
-                    .foregroundStyle(Theme.secondary)
+                Text("No screenshots yet. Click a tile above, or press ⇧⌘4.")
+                    .font(Theme.md()).foregroundStyle(Theme.ink2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .glass(14)
+                    .background(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 10) {
+                    LazyHStack(spacing: 8) {
                         ForEach(store.recent, id: \.self) { url in
                             ShotThumb(url: url) { toast = "Copied, paste with ⌘V" }
                         }
@@ -997,24 +1025,50 @@ struct ShotThumb: View {
     var onCopy: () -> Void
     @State private var hover = false
 
+    private var age: String {
+        let d = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday" }
+        let a = Relative.ago(d)
+        return ScreenshotStore.shared.isOwn(url) ? a : "⇧⌘ · " + a
+    }
+
     var body: some View {
         AsyncThumb(url: url)
-            .frame(width: 112, height: 72)
+            .frame(width: 124, height: 78)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .bottom) {
-                if hover {
-                    HStack(spacing: 4) {
-                        Button("Copy") { ScreenshotStore.copy(url); onCopy() }
-                        Button("Edit") { EditorWindow.show(url) }
-                        Button { ScreenshotStore.shared.delete(url) } label: { Image(systemName: "trash") }
-                    }
-                    .buttonStyle(PillButtonStyle(fill: .black.opacity(0.7)))
-                    .padding(6)
+            .overlay(alignment: .bottomLeading) {
+                if !hover {
+                    Text(age).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.55)))
+                        .padding(5)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.12)))
-            .onHover { hover = $0 }
+            .overlay {
+                if hover {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                        HStack(spacing: 5) {
+                            thumbButton("doc.on.doc", "Copy") { ScreenshotStore.copy(url); onCopy() }
+                            thumbButton("pencil", "Edit") { EditorWindow.show(url) }
+                            thumbButton("trash", "Delete") { ScreenshotStore.shared.delete(url) }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .transition(.opacity)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(hover ? 0.3 : 0.12)))
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
             .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+    }
+
+    private func thumbButton(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); action() } label: {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.2)))
+        }
+        .buttonStyle(PressableStyle()).help(help)
     }
 }
 
