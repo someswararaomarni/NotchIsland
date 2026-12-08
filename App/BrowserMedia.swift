@@ -6,7 +6,7 @@ import AppKit
 enum BrowserMedia {
     enum Site: String {
         case youtube = "YouTube", youtubeMusic = "YT Music", netflix = "Netflix"
-        case prime = "Prime Video", hotstar = "Hotstar", amazonMusic = "Amazon Music", other = "Web"
+        case prime = "Prime Video", hotstar = "Hotstar", amazonMusic = "Amazon Music", spotifyWeb = "Spotify", other = "Web"
         static func from(url: String) -> Site? {
             if url.contains("music.youtube.com") { return .youtubeMusic }
             if url.contains("youtube.com/watch") || url.contains("youtube.com/shorts") { return .youtube }
@@ -14,6 +14,7 @@ enum BrowserMedia {
             if url.contains("primevideo.com") || url.contains("amazon.com/gp/video") { return .prime }
             if url.contains("hotstar.com") { return .hotstar }
             if url.contains("music.amazon.") { return .amazonMusic }
+            if url.contains("open.spotify.com") { return .spotifyWeb }
             return nil
         }
     }
@@ -59,7 +60,8 @@ enum BrowserMedia {
     /// JavaScript that returns the tab's media state as one string.
     private static let stateJS = """
     (function(){var all=[].slice.call(document.querySelectorAll('video,audio'));var v=all.filter(function(e){return !e.paused;})[0]||all[0];\
-    if(location.host.indexOf('music.amazon')>=0&&navigator.mediaSession&&navigator.mediaSession.metadata&&(!v||v.paused||!v.currentSrc)){v={paused:navigator.mediaSession.playbackState!=='playing',currentTime:0,duration:0};}if(!v)return '';\
+    var mus=location.host.indexOf('music.amazon')>=0||location.host.indexOf('open.spotify.com')>=0;\
+    if(mus&&navigator.mediaSession&&navigator.mediaSession.metadata&&(!v||v.paused||!v.currentSrc)){v={paused:navigator.mediaSession.playbackState!=='playing',currentTime:0,duration:0};}if(!v)return '';\
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
     var t=(m&&m.title)||document.title.replace(/ - YouTube( Music)?$/,'').replace(/ [|] Amazon Music$/,'');\
     var a=(m&&m.artist)||'';var art='';\
@@ -70,6 +72,8 @@ enum BrowserMedia {
     var ps=document.querySelector('.atvwebplayersdk-subtitle-text');a=ps?ps.textContent:a;}\
     if(m&&m.artwork&&m.artwork.length){art=m.artwork[m.artwork.length-1].src;}\
     if(location.host.indexOf('netflix')>=0){var sc=document.createElement('script');sc.textContent="try{var api=netflix.appContext.state.playerApp.getAPI();var vp=api.videoPlayer;var pl=vp.getVideoPlayerBySessionId(vp.getAllPlayerSessionIds()[0]);var md=api.getVideoMetadataByVideoId(pl.getMovieId());var v=md.getVideo()._video;var c=(md.getCurrentVideo()||{})._video;var art=(v.artwork&&v.artwork[0]&&v.artwork[0].url)||(v.boxart&&v.boxart[0]&&v.boxart[0].url)||'';var sub='';if(v.type==='show'&&c){var sn='';try{md.getAllSeasons().forEach(function(x){var sv=x._season||x;(sv.episodes||[]).forEach(function(e){var ev=e._video||e;if(ev.id===c.id){sn=sv.seq;}});});}catch(e){}sub=(sn?'S'+sn+':':'')+'E'+c.seq+' · '+c.title;}else if(v.year){sub=''+v.year;}document.documentElement.setAttribute('data-ni-meta',JSON.stringify({title:v.title,sub:sub,art:art}));}catch(e){}";document.documentElement.appendChild(sc);sc.remove();var nm=document.documentElement.getAttribute('data-ni-meta');if(nm){try{var o=JSON.parse(nm);if(o.title){t=o.title;a=o.sub||a;art=o.art||art;}}catch(e){}}}\
+    var tt=function(q){var e=document.querySelector(q);if(!e)return -1;var p=e.textContent.trim().split(':').map(Number);return p.reduce(function(a,b){return a*60+b;},0);};\
+    if(location.host.indexOf('open.spotify.com')>=0){var sp=tt('[data-testid=playback-position]'),sd=tt('[data-testid=playback-duration]');if(sp>=0&&sd>0){v={paused:v.paused,currentTime:sp,duration:sd};}}\
     var ad=(document.querySelector('.ad-showing,.ad-interrupting')||document.querySelector('ytmusic-player[player-ui-state_=AD]')||document.querySelector('.ytp-ad-player-overlay,.ytp-ad-module .ytp-ad-text'))?'1':'0';\
     return [t,a,v.paused?'paused':'playing',v.currentTime,isFinite(v.duration)?v.duration:0,art,ad].join('\(sep)');})()
     """
@@ -112,6 +116,7 @@ enum BrowserMedia {
             switch s.site {
             case .youtubeMusic: js = "(document.querySelector('#play-pause-button')||{click(){}}).click();"
             case .amazonMusic: js = "(document.querySelector('music-button[icon-name=play],music-button[icon-name=pause],[aria-label=Play],[aria-label=Pause]')||{click(){}}).click();"
+            case .spotifyWeb: js = "(document.querySelector('[data-testid=control-button-playpause]')||{click(){}}).click();"
             default: js = video + "if(v){v.paused?v.play():v.pause();}"
             }
         case .next:
@@ -120,6 +125,7 @@ enum BrowserMedia {
             case .youtubeMusic: js = "(document.querySelector('.next-button')||{click(){}}).click();"
             case .netflix: js = "(document.querySelector('[data-uia=next-episode-seamless-button]')||{click(){}}).click();"
             case .amazonMusic: js = "(document.querySelector('music-button[icon-name=next],[aria-label=Next]')||{click(){}}).click();"
+            case .spotifyWeb: js = "(document.querySelector('[data-testid=control-button-skip-forward]')||{click(){}}).click();"
             default: js = "(document.querySelector('[class*=next],[aria-label*=Next]')||{click(){}}).click();"
             }
         case .previous:
@@ -127,6 +133,7 @@ enum BrowserMedia {
             case .youtube: js = "(document.querySelector('.ytp-prev-button')||{click(){history.back();}}).click();"
             case .youtubeMusic: js = "(document.querySelector('.previous-button')||{click(){}}).click();"
             case .amazonMusic: js = "(document.querySelector('music-button[icon-name=previous],[aria-label=Previous]')||{click(){}}).click();"
+            case .spotifyWeb: js = "(document.querySelector('[data-testid=control-button-skip-back]')||{click(){}}).click();"
             case .netflix: js = video + "if(v){v.currentTime=0;}"
             default: js = video + "if(v){v.currentTime=0;}"
             }
@@ -207,7 +214,7 @@ enum BrowserMedia {
             repeat with t in tabs of w
               set u to URL of t
               set k to \(keyExpr)
-              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" or u contains "music.amazon." then
+              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" or u contains "music.amazon." or u contains "open.spotify.com" then
                 set r to \(exec(b, stateJS))
                 if r is not missing value and r is not "" then set out to out & u & "\(sep)" & k & "\(sep)" & r & linefeed
               end if
@@ -267,6 +274,7 @@ enum BrowserMedia {
         case .prime: match = "u contains \"primevideo.com\" or u contains \"amazon.com/gp/video\""
         case .hotstar: match = "u contains \"hotstar.com\""
         case .amazonMusic: match = "u contains \"music.amazon.\""
+        case .spotifyWeb: match = "u contains \"open.spotify.com\""
         case .other: match = "false"
         }
         let script = """
