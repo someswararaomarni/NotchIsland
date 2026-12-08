@@ -12,11 +12,16 @@ enum Route: Equatable {
 /// The island's open size depends on what it shows (the shape morphs between them).
 enum LivingLayout {
     static func size(route: Route, now: NowContent?) -> CGSize {
+        var s = baseSize(route: route, now: now)
+        if route == .now, now != nil, NowStack.items.count > 1 { s.height += 16 }   // room for the stack dots
+        return s
+    }
+    static func baseSize(route: Route, now: NowContent?) -> CGSize {
         switch route {
         case .now:
             switch now {
             case .activity(let a):
-                if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil ? 214 : 186) }
+                if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil || a.steps.count > 1 ? 200 : 178) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
@@ -234,77 +239,86 @@ struct AgentCard: View {
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(activity.color.opacity(0.16))
+        HStack(alignment: .top, spacing: 16) {
+            // Glass tile with the app's icon, ringed by step progress
+            ZStack {
+                ProgressRing(progress: activity.finished ? 1 : stepProgress, color: activity.color, size: 78, line: 5) {
                     if let icon = AppIcons.icon(for: activity.appBundleID) {
-                        Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                        Image(nsImage: icon).resizable().interpolation(.high).frame(width: 44, height: 44)
                     } else {
-                        Image(systemName: activity.icon).font(.system(size: 12, weight: .bold)).foregroundStyle(activity.color)
+                        Image(systemName: activity.icon).font(.system(size: 26, weight: .semibold)).foregroundStyle(activity.color)
                     }
                 }
-                .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(headline).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(activity.subtitle).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
-                }
-                Spacer()
-                Text(status.0).font(Theme.sm(.semibold)).foregroundStyle(status.1)
             }
-            // Steps on one line
-            if !activity.steps.isEmpty {
-                HStack(spacing: 14) {
-                    ForEach(activity.steps.suffix(3)) { st in
-                        HStack(spacing: 6) {
-                            switch st.state {
-                            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                            case .current: Circle().fill(activity.color).frame(width: 6, height: 6).shadow(color: activity.color, radius: 4)
-                            case .pending: Circle().strokeBorder(Theme.ink3).frame(width: 6, height: 6)
+            .frame(width: 104, height: 104)
+            .background(GlassTile(tint: activity.color, radius: 20))
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(headline).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
+                    Text(activity.subtitle).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(status.0).font(Theme.sm(.bold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(status.1.opacity(0.18), in: Capsule())
+                        .foregroundStyle(status.1)
+                }
+                if let d = activity.detail {
+                    HStack(spacing: 8) {
+                        Text("$").foregroundStyle(activity.color)
+                        Text(d.replacingOccurrences(of: "Wants to run: ", with: "")).foregroundStyle(Color(white: 0.89)).lineLimit(1)
+                    }
+                    .font(.system(size: 12, design: .monospaced))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.35)))
+                    .overlay(alignment: .leading) { Rectangle().fill(activity.color).frame(width: 2) }
+                } else if !activity.steps.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(activity.steps.suffix(3)) { st in
+                            HStack(spacing: 7) {
+                                switch st.state {
+                                case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).frame(width: 10)
+                                case .current: Circle().fill(activity.color).frame(width: 6, height: 6).shadow(color: activity.color, radius: 4).frame(width: 10)
+                                case .pending: Circle().strokeBorder(Theme.ink3).frame(width: 6, height: 6).frame(width: 10)
+                                }
+                                Text(st.text).lineLimit(1)
                             }
-                            Text(st.text).lineLimit(1)
+                            .font(.system(size: 11.5, weight: st.state == .current ? .medium : .regular))
+                            .foregroundStyle(st.state == .current ? Theme.ink : Theme.ink2)
                         }
-                        .font(.system(size: 11, weight: st.state == .current ? .medium : .regular))
-                        .foregroundStyle(st.state == .current ? Theme.ink : (st.state == .done ? Theme.ink2 : Theme.ink3))
                     }
                 }
-            }
-            // Command preview
-            if let d = activity.detail {
+                Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    Text("$").foregroundStyle(activity.color)
-                    Text(d.replacingOccurrences(of: "Wants to run: ", with: "")).foregroundStyle(Color(white: 0.89)).lineLimit(1)
-                }
-                .font(.system(size: 12, design: .monospaced))
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(UnevenRoundedRectangle(bottomTrailingRadius: 6, topTrailingRadius: 6).fill(Color(white: 0.07)))
-                .overlay(alignment: .leading) { Rectangle().fill(activity.color).frame(width: 2) }
-            }
-            Spacer(minLength: 0)
-            // Actions
-            HStack(spacing: 8) {
-                if let b = activity.appBundleID {
-                    Button(activity.permissionPending ? "In terminal" : "Open") {
-                        if activity.permissionPending { ActivityCenter.shared.answer(activity.id, .terminal) }
-                        NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                    if activity.permissionPending {
+                        Button { ActivityCenter.shared.answer(activity.id, .allow) } label: { Label("Allow", systemImage: "checkmark") }
+                            .buttonStyle(PillButtonStyle(fill: tint.color, height: 26))
+                            .keyboardShortcut(.defaultAction)
+                        Button { ActivityCenter.shared.answer(activity.id, .deny) } label: { Label("Deny", systemImage: "xmark") }
+                            .buttonStyle(SecondaryButtonStyle())
                     }
-                    .buttonStyle(.plain).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2)
-                }
-                Spacer()
-                if activity.permissionPending {
-                    Button("Deny") { ActivityCenter.shared.answer(activity.id, .deny) }
-                        .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
-                    Button("Allow") { ActivityCenter.shared.answer(activity.id, .allow) }
-                        .buttonStyle(PillButtonStyle(fill: tint.color))
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Dismiss") { ActivityCenter.shared.remove(activity.id) }
-                        .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
+                    if let b = activity.appBundleID {
+                        Button {
+                            if activity.permissionPending { ActivityCenter.shared.answer(activity.id, .terminal) }
+                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                        } label: { Label(activity.permissionPending ? "In terminal" : "Open", systemImage: "terminal") }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                    if !activity.permissionPending {
+                        Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
+                            .buttonStyle(SecondaryButtonStyle())
+                    }
+                    Spacer()
                 }
             }
+            .frame(minHeight: 104, alignment: .top)
         }
+    }
+
+    private var stepProgress: Double? {
+        guard !activity.steps.isEmpty else { return nil }
+        return Double(activity.steps.filter { $0.state == .done }.count) / Double(activity.steps.count)
     }
 
     private var headline: String {
@@ -1003,7 +1017,7 @@ struct StackedNow<Content: View>: View {
                         .offset(y: -CGFloat(k) * 4).opacity(0.6 / Double(k))
                 }
             }
-            content
+            content.padding(.bottom, ids.count > 1 ? 16 : 0)
         }
         .overlay(alignment: .bottom) {
             if ids.count > 1 {
@@ -1013,7 +1027,7 @@ struct StackedNow<Content: View>: View {
                             .onTapGesture { withAnimation(Motion.morph) { state.focusedActivity = id == "music" ? "__music" : id } }
                     }
                 }
-                .offset(y: 4)
+                .offset(y: 2)
             }
         }
     }
