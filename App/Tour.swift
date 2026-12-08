@@ -61,6 +61,11 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.2", [
+            ("music.note.list", "Spotify and Amazon Music on the web", "The island now follows open.spotify.com and Amazon Music in your browser, with controls."),
+            ("slider.horizontal.below.rectangle", "Drag the timeline", "Scrubbing works on the first click, and lyrics follow as you drag."),
+            ("text.magnifyingglass", "Better lyrics matching", "Tries more versions of a song's title, so more songs get synced lyrics."),
+        ]),
         ("1.4.1", [
             ("quote.bubble.fill", "Full lyrics view", "Five synced lines with karaoke fill, and a wave during instrumental breaks."),
             ("waveform.path", "Wavy timeline", "The progress line moves like a wave while music plays."),
