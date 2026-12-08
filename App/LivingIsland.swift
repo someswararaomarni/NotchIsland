@@ -22,6 +22,9 @@ enum LivingLayout {
             switch now {
             case .activity(let a):
                 if a.id == "vault-add" { return CGSize(width: 680, height: 160) }
+                if a.permissionPending, let ap = a.approval {
+                    return CGSize(width: 680, height: ap.kind == .command ? 222 : 286)
+                }
                 if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil || a.steps.count > 1 ? 200 : 178) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: 210)
@@ -31,6 +34,7 @@ enum LivingLayout {
         case .detail(.music): return CGSize(width: 680, height: 210)
         case .detail(.focus): return CGSize(width: 680, height: 226)
         case .detail(.system): return CGSize(width: 680, height: 252)
+        case .detail(.ai): return CGSize(width: 680, height: 262)
         case .detail(.calendar): return CGSize(width: 680, height: 296)
         case .detail(.clipboard): return CGSize(width: 680, height: 262)
         case .detail(.notifications): return CGSize(width: 680, height: 290)
@@ -86,6 +90,7 @@ struct LivingExpanded: View {
                     case .activity(let a):
                         StackedNow(current: a.id) {
                             if a.id == "vault-add" { VaultAddCard(activity: a) { go(.detail(.vault)) } }
+                            else if a.permissionPending, a.approval != nil { ApprovalCard(activity: a) }
                             else if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
                         }
                     case .music: StackedNow(current: "music") { NowMusic(artNS: artNS, showDetails: true) }
@@ -289,7 +294,7 @@ struct AgentCard: View {
                         Button { ActivityCenter.shared.answer(activity.id, .allow) } label: { Label("Allow", systemImage: "checkmark") }
                             .buttonStyle(PillButtonStyle(fill: tint.color, height: 26))
                             .keyboardShortcut(.defaultAction)
-                        Button { ActivityCenter.shared.answer(activity.id, .deny) } label: { Label("Deny", systemImage: "xmark") }
+                        Button { ActivityCenter.shared.answer(activity.id, .deny(nil)) } label: { Label("Deny", systemImage: "xmark") }
                             .buttonStyle(SecondaryButtonStyle())
                     }
                     if let b = activity.appBundleID {
@@ -608,6 +613,11 @@ struct ToolTile {
             let u = Updater.shared
             return ToolTile(icon: "arrow.down.circle.fill", color: Theme.accent, title: "Updates",
                             sub: u.available.map { "\($0) available" } ?? "Version \(u.version)")
+        case .ai:
+            let u = AIUsage.shared.snap
+            let waiting = ActivityCenter.shared.activities.contains { $0.kind == .agent && $0.needsInput }
+            return ToolTile(icon: "sparkle", color: Color(red: 0.85, green: 0.47, blue: 0.34), title: "AI agents",
+                            sub: waiting ? "Waiting for you" : (u.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(u.windowTokens))" } ?? "Usage and sessions"))
         case .system:
             let m = SystemMonitor.shared
             let b = m.battery
@@ -766,8 +776,8 @@ struct Hub: View {
             }
             .scrollClipDisabled(false)
         }
-        .onAppear { appeared = true; SystemMonitor.shared.watch() }
-        .onDisappear { SystemMonitor.shared.unwatch() }
+        .onAppear { appeared = true; SystemMonitor.shared.watch(); AIUsage.shared.watch() }
+        .onDisappear { SystemMonitor.shared.unwatch(); AIUsage.shared.unwatch() }
     }
 }
 
@@ -1122,6 +1132,7 @@ struct DetailPage: View {
             case .updates: UpdatesPage()
             case .shortcuts: ShortcutsPage()
             case .system: SystemPage()
+            case .ai: AIPage()
             case .allTools: EmptyView()   // handled by LivingExpanded
             case .activity: EmptyView()
             }

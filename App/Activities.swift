@@ -12,8 +12,24 @@ struct ActivityStep: Identifiable, Equatable {
     var state: State
 }
 
+/// What an agent is asking to do, shown in full on the approval card.
+struct Approval: Equatable {
+    enum Kind: Equatable { case command, edit, plan, other }
+    var kind: Kind
+    var tool: String
+    var command: String?          // Bash
+    var reason: String?           // the agent's description of why
+    var file: String?             // Edit / Write path
+    var diff: [DiffLine] = []
+    var added = 0, removed = 0
+    var plan: [String] = []       // plan steps
+    var canAlwaysAllow = false
+    struct DiffLine: Equatable { let sign: Character; let text: String }
+}
+
 struct LiveActivity: Identifiable, Equatable {
     enum Kind: String { case agent, download, timer, custom }
+    var approval: Approval? = nil
 
     var id: String
     var kind: Kind
@@ -80,7 +96,7 @@ final class ActivityCenter: ObservableObject {
 
     // MARK: Claude permission requests answered from the island
 
-    enum PermissionAnswer { case allow, deny, terminal }
+    enum PermissionAnswer: Equatable { case allow, allowAlways, deny(String?), terminal }
     private var pendingPermissions: [String: (PermissionAnswer) -> Void] = [:]
 
     func hold(permissionFor id: String, respond: @escaping (PermissionAnswer) -> Void) {
@@ -94,7 +110,8 @@ final class ActivityCenter: ObservableObject {
         update(id) {
             $0.permissionPending = false
             $0.needsInput = false
-            if a == .deny { $0.detail = "Denied from the island" } else { $0.detail = nil }
+            if case .deny = a { $0.detail = "Denied from the island" } else { $0.detail = nil }
+            $0.approval = nil
         }
         Haptics.tick()
     }
@@ -189,20 +206,67 @@ enum ClaudeHookMapper {
         a.permissionPending = true
         a.finished = false
         a.detail = "Wants to run: " + describe(json)
+        a.approval = approval(json)
+        let suggestions = json["permission_suggestions"] as? [Any]
         center.hold(permissionFor: id) { answer in
             let body: [String: Any]
             switch answer {
             case .allow:
                 body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": ["behavior": "allow"]]]
-            case .deny:
+            case .allowAlways:
+                // Same as choosing "Yes, and don't ask again" in the terminal: Claude's own suggested rule.
+                var d: [String: Any] = ["behavior": "allow"]
+                if let s = suggestions, !s.isEmpty { d["updatedPermissions"] = s }
+                body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": d]]
+            case .deny(let note):
+                let msg = (note?.isEmpty == false) ? note! : "Denied from NotchIsland"
                 body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest",
-                                               "decision": ["behavior": "deny", "message": "Denied from NotchIsland"]]]
+                                               "decision": ["behavior": "deny", "message": msg]]]
             case .terminal:
                 body = [:]   // no decision: Claude shows its normal prompt in the terminal
             }
             respond((try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8))
         }
         center.upsert(a)
+    }
+
+    /// Turns the hook's tool input into something readable: the command, a diff, or the plan's steps.
+    private static func approval(_ json: [String: Any]) -> Approval {
+        let tool = json["tool_name"] as? String ?? "Tool"
+        let input = json["tool_input"] as? [String: Any] ?? [:]
+        var a = Approval(kind: .other, tool: tool)
+        a.canAlwaysAllow = !((json["permission_suggestions"] as? [Any]) ?? []).isEmpty
+        switch tool {
+        case "Bash":
+            a.kind = .command; a.command = input["command"] as? String; a.reason = input["description"] as? String
+        case "Edit", "MultiEdit", "Write", "NotebookEdit":
+            a.kind = .edit
+            a.file = (input["file_path"] as? String) ?? (input["notebook_path"] as? String)
+            var pairs: [(String, String)] = []
+            if let o = input["old_string"] as? String, let n = input["new_string"] as? String { pairs.append((o, n)) }
+            if let edits = input["edits"] as? [[String: Any]] {
+                for e in edits { pairs.append((e["old_string"] as? String ?? "", e["new_string"] as? String ?? "")) }
+            }
+            if let c = input["content"] as? String { pairs.append(("", c)) }
+            for (o, n) in pairs {
+                let ol = o.isEmpty ? [] : o.components(separatedBy: "\n"), nl = n.isEmpty ? [] : n.components(separatedBy: "\n")
+                let common = Set(ol).intersection(nl)
+                for l in ol where !common.contains(l) { a.diff.append(.init(sign: "-", text: l)); a.removed += 1 }
+                for l in nl where !common.contains(l) { a.diff.append(.init(sign: "+", text: l)); a.added += 1 }
+            }
+        case "ExitPlanMode":
+            a.kind = .plan
+            let plan = input["plan"] as? String ?? ""
+            a.plan = plan.components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.range(of: #"^(\d+[.)]|[-*•])\s+"#, options: .regularExpression) != nil }
+                .map { $0.replacingOccurrences(of: #"^(\d+[.)]|[-*•])\s+"#, with: "", options: .regularExpression)
+                          .replacingOccurrences(of: "**", with: "") }
+            if a.plan.isEmpty { a.plan = plan.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.prefix(8).map { $0.replacingOccurrences(of: "#", with: "").trimmingCharacters(in: .whitespaces) } }
+        default:
+            a.reason = input.compactMap { k, v in (v as? String).map { "\(k): \($0)" } }.first
+        }
+        return a
     }
 
     private static func describe(_ json: [String: Any]) -> String {
@@ -340,7 +404,7 @@ final class LocalServer {
         // Debug only (NI_PIN set): simulate pressing Allow/Deny.
         if path == "/debug/answer", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
             let id = json["id"] as? String ?? ""
-            let a: ActivityCenter.PermissionAnswer = (json["a"] as? String) == "deny" ? .deny : (json["a"] as? String) == "terminal" ? .terminal : .allow
+            let a: ActivityCenter.PermissionAnswer = (json["a"] as? String) == "deny" ? .deny(json["note"] as? String) : (json["a"] as? String) == "terminal" ? .terminal : ((json["a"] as? String) == "always" ? .allowAlways : .allow)
             DispatchQueue.main.async { ActivityCenter.shared.answer(id, a) }
             return false
         }

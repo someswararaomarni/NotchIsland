@@ -441,9 +441,9 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, updates, shortcuts, system, allTools
+    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, updates, shortcuts, system, ai, allTools
     /// Every tool, in default order. New tools are added here (they appear in "All tools"; users pin what they want).
-    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls, .shortcuts, .system, .updates]
+    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls, .shortcuts, .system, .ai, .updates]
     var icon: String {
         switch self {
         case .music: return "music.note"
@@ -457,6 +457,7 @@ enum Page: Hashable {
         case .updates: return "arrow.down.circle"
         case .shortcuts: return "bolt.fill"
         case .system: return "cpu"
+        case .ai: return "sparkle"
         case .allTools: return "square.grid.3x3.fill"
         case .activity: return "sparkle"
         }
@@ -474,6 +475,7 @@ enum Page: Hashable {
         case .updates: return "Updates"
         case .shortcuts: return "Shortcuts"
         case .system: return "System"
+        case .ai: return "AI agents"
         case .allTools: return "All tools"
         case .activity(let id): return id
         }
@@ -578,7 +580,7 @@ struct ActivityCard: View {
                         }
                         .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
                         .keyboardShortcut(.defaultAction)
-                        Button { ActivityCenter.shared.answer(activity.id, .deny) } label: {
+                        Button { ActivityCenter.shared.answer(activity.id, .deny(nil)) } label: {
                             Label("Deny", systemImage: "xmark")
                         }
                         .buttonStyle(PillButtonStyle(fill: Theme.red.opacity(0.85), fg: .white, height: 26))

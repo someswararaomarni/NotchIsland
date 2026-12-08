@@ -1,0 +1,378 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Approval card (command / file edit / plan)
+
+struct ApprovalCard: View {
+    let activity: LiveActivity
+    @ObservedObject private var tint = Tint.shared
+    @State private var note = ""
+    @State private var noting = false
+    @FocusState private var focus: Bool
+
+    private var ap: Approval { activity.approval ?? Approval(kind: .other, tool: "Tool") }
+    private var accent: Color { activity.color }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if noting { noteField.transition(.opacity.combined(with: .move(edge: .bottom))) }
+            actions
+        }
+    }
+
+    // "Claude Code wants to edit · NotchIsland" + living dot
+    private var header: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                if let icon = AppIcons.icon(for: activity.appBundleID) { Image(nsImage: icon).resizable().frame(width: 22, height: 22) }
+                else { Image(systemName: activity.icon).foregroundStyle(accent) }
+            }
+            .frame(width: 30, height: 30)
+            .background(GlassTile(tint: accent, radius: 8))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(activity.title) \(verb)").font(.system(size: 15 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
+                Text(activity.subtitle.isEmpty ? ap.tool : "\(activity.subtitle) · \(ap.tool)").font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+            }
+            Spacer()
+            HStack(spacing: 5) {
+                PulseDot(color: Theme.orange)
+                Text("Waiting for you").font(Theme.sm(.semibold)).foregroundStyle(Theme.orange)
+            }
+        }
+    }
+
+    private var verb: String {
+        switch ap.kind {
+        case .command: return "wants to run a command"
+        case .edit: return ap.added > 0 && ap.removed == 0 && ap.tool == "Write" ? "wants to create a file" : "wants to edit a file"
+        case .plan: return "has a plan"
+        case .other: return "wants to use \(ap.tool)"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch ap.kind {
+        case .command:
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("$").foregroundStyle(accent)
+                    Text(ap.command ?? "").foregroundStyle(Color(white: 0.92)).lineLimit(3).textSelection(.enabled)
+                }
+                .font(.system(size: 12.5, design: .monospaced))
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.4)))
+                .overlay(alignment: .leading) { Rectangle().fill(accent).frame(width: 2).padding(.vertical, 4) }
+                if let r = ap.reason { Label(r, systemImage: "text.bubble").font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1) }
+            }
+        case .edit:
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                    Text(ap.file.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "file").font(.system(size: 11.5, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                    Spacer()
+                    Text("+\(ap.added)").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(Theme.green)
+                    Text("−\(ap.removed)").font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(Theme.red)
+                }
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(ap.diff.prefix(80).enumerated()), id: \.offset) { _, l in
+                            HStack(spacing: 6) {
+                                Text(String(l.sign)).frame(width: 10)
+                                Text(l.text.isEmpty ? " " : l.text).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(l.sign == "+" ? Color(red: 0.6, green: 0.95, blue: 0.65) : Color(red: 1, green: 0.65, blue: 0.62))
+                            .padding(.horizontal, 8).padding(.vertical, 1.5)
+                            .background((l.sign == "+" ? Theme.green : Theme.red).opacity(0.14))
+                        }
+                    }
+                }
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.4)))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        case .plan:
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(ap.plan.prefix(12).enumerated()), id: \.offset) { i, step in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(i + 1)").font(.system(size: 10, weight: .bold)).frame(width: 18, height: 18)
+                                .background(Circle().fill(accent.opacity(0.25))).foregroundStyle(accent)
+                            Text(step).font(Theme.md(.regular)).foregroundStyle(Theme.ink).lineLimit(2)
+                        }
+                    }
+                    if ap.plan.count > 12 { Text("+\(ap.plan.count - 12) more steps").font(Theme.sm()).foregroundStyle(Theme.ink3) }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(GlassTile(tint: nil, radius: 10))
+        case .other:
+            Text(ap.reason ?? activity.detail ?? ap.tool).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.4)))
+        }
+    }
+
+    private var noteField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "text.bubble.fill").font(.system(size: 11)).foregroundStyle(accent)
+            TextField(ap.kind == .plan ? "What should Claude change in the plan?" : "Tell Claude what to do instead…", text: $note)
+                .textFieldStyle(.plain).font(Theme.md(.regular)).focused($focus)
+                .onSubmit { answer(.deny(note)) }
+        }
+        .padding(.horizontal, 10).frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(accent.opacity(0.5)))
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            if ap.kind == .plan {
+                Button { answer(.allow) } label: { Label("Approve plan", systemImage: "checkmark") }
+                    .buttonStyle(PillButtonStyle(fill: accent, height: 28)).keyboardShortcut(.defaultAction)
+                Button { toggleNote() } label: { Label(noting ? "Send back" : "Send back…", systemImage: "arrow.uturn.backward") }
+                    .buttonStyle(SecondaryButtonStyle())
+            } else {
+                Button { answer(.allow) } label: { Label(ap.kind == .edit ? "Allow edit" : "Allow", systemImage: "checkmark") }
+                    .buttonStyle(PillButtonStyle(fill: accent, height: 28)).keyboardShortcut(.defaultAction)
+                if ap.canAlwaysAllow {
+                    Button { answer(.allowAlways) } label: { Label("Always allow", systemImage: "checkmark.seal") }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Like \"Yes, and don't ask again\" in the terminal")
+                }
+                Button { noting ? answer(.deny(note)) : answer(.deny(nil)) } label: { Label(noting ? "Deny with note" : "Deny", systemImage: "xmark") }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button { toggleNote() } label: { Image(systemName: "text.bubble") }
+                    .buttonStyle(SecondaryButtonStyle()).help("Deny and tell Claude what to do instead")
+            }
+            Spacer()
+            if let b = activity.appBundleID {
+                Button {
+                    ActivityCenter.shared.answer(activity.id, .terminal)
+                    NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                } label: { Label("Terminal", systemImage: "terminal") }
+                .buttonStyle(.plain).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2)
+            }
+        }
+    }
+
+    private func toggleNote() {
+        withAnimation(Motion.content) { noting.toggle() }
+        if noting { DispatchQueue.main.async { focus = true } }
+        else if !note.isEmpty { answer(.deny(note)) }
+    }
+
+    private func answer(_ a: ActivityCenter.PermissionAnswer) {
+        if case .deny = a { Feedback.play(.tap) } else { Feedback.play(.done) }
+        ActivityCenter.shared.answer(activity.id, a)
+    }
+}
+
+// MARK: - Usage (from Claude Code's own session logs on this Mac)
+
+final class AIUsage: ObservableObject {
+    static let shared = AIUsage()
+    struct Snapshot: Equatable {
+        var windowStart: Date?          // current 5-hour window
+        var windowTokens = 0
+        var windowMessages = 0
+        var todayTokens = 0
+        var weekTokens = 0
+        var perDay: [Int] = Array(repeating: 0, count: 7)      // oldest → today
+        var perHour: [Int] = Array(repeating: 0, count: 24)    // last 24 h, oldest → now
+        var topProjects: [(String, Int)] = []
+        var models: [String: Int] = [:]
+        static func == (a: Snapshot, b: Snapshot) -> Bool { a.windowTokens == b.windowTokens && a.weekTokens == b.weekTokens && a.windowStart == b.windowStart }
+        var resetsAt: Date? { windowStart.map { $0.addingTimeInterval(5 * 3600) } }
+    }
+    @Published private(set) var snap = Snapshot()
+    @Published private(set) var loaded = false
+    private var timer: Timer?
+    private var watching = 0
+
+    func watch() { watching += 1; if timer == nil { refresh(); timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() } } }
+    func unwatch() { watching = max(0, watching - 1); if watching == 0 { timer?.invalidate(); timer = nil } }
+
+    func refresh() {
+        DispatchQueue.global(qos: .utility).async {
+            let s = Self.scan()
+            DispatchQueue.main.async { if s != self.snap || !self.loaded { self.snap = s }; self.loaded = true }
+        }
+    }
+
+    private static func scan() -> Snapshot {
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+        let weekAgo = Date().addingTimeInterval(-7 * 86400)
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var events: [(Date, Int, String)] = []      // time, tokens, project
+        var seen = Set<String>()
+        var model: String?
+        let files = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension == "jsonl" && ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > weekAgo }
+        for f in files {
+            // ~/.claude/projects/<-Users-me-Desktop-MyApp>/… → "MyApp"
+            let rel = f.path.replacingOccurrences(of: root.path + "/", with: "")
+            let folder = rel.components(separatedBy: "/").first ?? "?"
+            let project = folder.components(separatedBy: "-").filter { !$0.isEmpty }.last ?? folder
+            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+            for line in text.split(separator: "\n") where line.contains("\"usage\"") && line.contains("\"assistant\"") {
+                guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      let msg = d["message"] as? [String: Any], let u = msg["usage"] as? [String: Any],
+                      let ts = (d["timestamp"] as? String).flatMap(iso.date) , ts > weekAgo else { continue }
+                let mid = (msg["id"] as? String) ?? (d["uuid"] as? String) ?? UUID().uuidString
+                guard seen.insert(mid).inserted else { continue }
+                let tokens = (u["input_tokens"] as? Int ?? 0) + (u["output_tokens"] as? Int ?? 0) + (u["cache_creation_input_tokens"] as? Int ?? 0)
+                events.append((ts, tokens, project))
+                if let m = msg["model"] as? String, !m.hasPrefix("<"), ts > Date().addingTimeInterval(-5 * 3600) { models[m, default: 0] += tokens }
+            }
+        }
+        events.sort { $0.0 < $1.0 }
+        var s = Snapshot(); s.model = models.max { $0.value < $1.value }?.key
+        // 5-hour windows start with the first message after the previous window ended.
+        var start: Date?
+        for e in events { if start == nil || e.0 >= start!.addingTimeInterval(5 * 3600) { start = e.0 } }
+        if let st = start, st.addingTimeInterval(5 * 3600) > Date() { s.windowStart = st }
+        let cal = Calendar.current, now = Date(), today = cal.startOfDay(for: now)
+        var proj: [String: Int] = [:]
+        for e in events {
+            s.weekTokens += e.1
+            if let st = s.windowStart, e.0 >= st { s.windowTokens += e.1; s.windowMessages += 1 }
+            if e.0 >= today { s.todayTokens += e.1 }
+            let dayIdx = 6 - (cal.dateComponents([.day], from: cal.startOfDay(for: e.0), to: today).day ?? 7)
+            if (0..<7).contains(dayIdx) { s.perDay[dayIdx] += e.1 }
+            let hrs = Int(now.timeIntervalSince(e.0) / 3600)
+            if hrs < 24 { s.perHour[23 - hrs] += e.1 }
+            proj[e.2, default: 0] += e.1
+        }
+        s.topProjects = proj.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
+        return s
+    }
+
+    static func fmt(_ n: Int) -> String {
+        n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : (n >= 1000 ? String(format: "%.0fK", Double(n) / 1000) : "\(n)")
+    }
+}
+
+/// AI page: usage for the current 5-hour window and the week, plus every running agent session.
+struct AIPage: View {
+    @ObservedObject var u = AIUsage.shared
+    @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject private var tint = Tint.shared
+    private let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            windowTile.frame(width: 250)
+            VStack(spacing: 8) {
+                weekTile
+                sessionsTile
+            }
+        }
+        .onAppear { u.watch() }
+        .onDisappear { u.unwatch() }
+    }
+
+    private var windowTile: some View {
+        let s = u.snap
+        let left = s.resetsAt.map { max(0, $0.timeIntervalSinceNow) } ?? 0
+        let progress = s.windowStart == nil ? 0 : 1 - left / (5 * 3600)
+        return VStack(alignment: .leading, spacing: 8) {
+            label("Current 5-hour window", "clock.arrow.circlepath")
+            HStack(spacing: 14) {
+                ProgressRing(progress: progress, color: claude, size: 78, line: 7) {
+                    VStack(spacing: 0) {
+                        Text(!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens))).font(.system(size: 17, weight: .bold)).monospacedDigit()
+                        Text("tokens").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    if let r = s.resetsAt {
+                        Text("Resets in \(dur(left))").font(Theme.md(.semibold))
+                        Text("at \(r.formatted(date: .omitted, time: .shortened))").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    } else {
+                        Text("No window running").font(Theme.md(.semibold))
+                        Text("Starts with your next message").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    }
+                    Text("\(s.windowMessages) replies").font(Theme.sm()).foregroundStyle(Theme.ink3)
+                }
+            }
+            Spark(values: s.perHour.map(Double.init), color: claude, max: nil).frame(height: 26)
+            HStack {
+                Text("24 h ago").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+                Spacer()
+                Text(s.model.map { $0.replacingOccurrences(of: "claude-", with: "").replacingOccurrences(of: "-", with: " ").capitalized } ?? "").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+            }
+        }
+        .padding(12).frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(GlassTile(tint: s.windowStart != nil ? claude : nil, radius: 12))
+    }
+
+    private var weekTile: some View {
+        let s = u.snap
+        let mx = max(s.perDay.max() ?? 1, 1)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                label("Last 7 days", "chart.bar.fill")
+                Spacer()
+                Text("Today \(AIUsage.fmt(s.todayTokens)) · week \(AIUsage.fmt(s.weekTokens))").font(Theme.sm(.semibold)).foregroundStyle(Theme.ink2)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(0..<7, id: \.self) { i in
+                    VStack(spacing: 3) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(i == 6 ? claude : claude.opacity(0.45))
+                            .frame(height: max(3, 34 * CGFloat(s.perDay[i]) / CGFloat(mx)))
+                        Text(dayLetter(i)).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(Theme.ink3)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 48, alignment: .bottom)
+            .animation(.spring(response: 0.5, dampingFraction: 0.8), value: s.weekTokens)
+            if !s.topProjects.isEmpty {
+                Text("Most: " + s.topProjects.map { "\($0.0) \(AIUsage.fmt($0.1))" }.joined(separator: " · "))
+                    .font(.system(size: 9.5)).foregroundStyle(Theme.ink3).lineLimit(1)
+            }
+        }
+        .padding(10).background(GlassTile(tint: nil, radius: 12))
+    }
+
+    private var sessionsTile: some View {
+        let agents = live.sorted.filter { $0.kind == .agent }
+        return VStack(alignment: .leading, spacing: 5) {
+            label("Sessions · \(agents.count)", "terminal.fill")
+            if agents.isEmpty { Text("No agent running").font(Theme.sm()).foregroundStyle(Theme.ink3) }
+            ForEach(agents.prefix(3)) { a in
+                HStack(spacing: 7) {
+                    Circle().fill(a.needsInput ? Theme.orange : (a.finished ? Theme.green : claude)).frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(a.needsInput ? Theme.orange : claude, lineWidth: 1.5).scaleEffect(a.finished ? 1 : 1.8).opacity(a.finished ? 0 : 0.4))
+                    Text(a.subtitle.isEmpty ? a.title : a.subtitle).font(Theme.sm(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(a.needsInput ? "waiting for you" : (a.finished ? "done" : (a.steps.last?.text ?? "working"))).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                    Spacer()
+                    if let b = a.appBundleID {
+                        Button("Open") { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() }
+                            .buttonStyle(.plain).font(Theme.sm(.semibold)).foregroundStyle(tint.color)
+                    }
+                }
+            }
+        }
+        .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(GlassTile(tint: nil, radius: 12))
+    }
+
+    private func label(_ t: String, _ icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(claude)
+            Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+        }
+    }
+    private func dur(_ t: TimeInterval) -> String { let m = Int(t / 60); return m >= 60 ? "\(m / 60) h \(m % 60) m" : "\(m) min" }
+    private func dayLetter(_ i: Int) -> String {
+        let d = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())!
+        return i == 6 ? "Today" : d.formatted(.dateTime.weekday(.narrow))
+    }
+}
