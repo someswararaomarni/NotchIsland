@@ -1,0 +1,247 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Appearance (light mode, text size, spacing)
+
+final class Appearance: ObservableObject {
+    static let shared = Appearance()
+    enum Mode: String, CaseIterable { case dark = "Dark", light = "Light", auto = "Auto" }
+    enum TextSize: String, CaseIterable { case small = "Small", normal = "Default", large = "Large" }
+
+    @Published var mode: Mode { didSet { save(); refresh() } }
+    @Published var textSize: TextSize { didSet { save(); bump() } }
+    @Published var comfortable: Bool { didSet { save(); bump() } }
+    /// Changes whenever anything visual changes, so the island rebuilds with the new tokens.
+    @Published private(set) var revision = 0
+    @Published private(set) var isLight = false
+
+    private var observer: NSKeyValueObservation?
+
+    private init() {
+        let d = UserDefaults.standard
+        mode = Mode(rawValue: d.string(forKey: "appearanceMode") ?? "") ?? .dark
+        textSize = TextSize(rawValue: d.string(forKey: "textSize") ?? "") ?? .normal
+        comfortable = d.bool(forKey: "comfortableSpacing")
+        observer = NSApp?.observe(\.effectiveAppearance) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } }
+        refresh()
+    }
+
+    var textScale: CGFloat { switch textSize { case .small: return 0.92; case .normal: return 1; case .large: return 1.12 } }
+    var spacing: CGFloat { comfortable ? 1.3 : 1 }
+
+    private func save() {
+        let d = UserDefaults.standard
+        d.set(mode.rawValue, forKey: "appearanceMode"); d.set(textSize.rawValue, forKey: "textSize")
+        d.set(comfortable, forKey: "comfortableSpacing")
+    }
+    private func bump() { revision += 1 }
+    func refresh() {
+        let systemLight = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
+        let light = mode == .light || (mode == .auto && systemLight)
+        if light != isLight { isLight = light }
+        bump()
+    }
+}
+
+/// Controls › Appearance.
+struct AppearanceRow: View {
+    @ObservedObject var a = Appearance.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Appearance").font(Theme.md(.semibold))
+            HStack(spacing: 6) {
+                ForEach(Appearance.Mode.allCases, id: \.self) { m in
+                    SelectPill(title: m.rawValue, selected: a.mode == m) { Haptics.tick(); a.mode = m }
+                }
+                Spacer().frame(width: 14)
+                ForEach(Appearance.TextSize.allCases, id: \.self) { t in
+                    SelectPill(title: t.rawValue, selected: a.textSize == t) { Haptics.tick(); a.textSize = t }
+                }
+                Spacer()
+            }
+            HStack(spacing: 6) {
+                Text("Spacing").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                SelectPill(title: "Compact", selected: !a.comfortable) { Haptics.tick(); a.comfortable = false }
+                SelectPill(title: "Comfortable", selected: a.comfortable) { Haptics.tick(); a.comfortable = true }
+                Spacer()
+            }
+        }
+    }
+}
+
+// MARK: - Feedback: matching haptics + sounds
+
+enum Feedback {
+    enum Kind: String, CaseIterable {
+        case tap = "Tap", done = "Done", needsYou = "Needs you", error = "Error"
+        var sound: String? { switch self { case .tap: return nil; case .done: return "Pop"; case .needsYou: return "Glass"; case .error: return "Basso" } }
+    }
+    static func enabled(_ k: Kind) -> Bool { UserDefaults.standard.object(forKey: "fb.\(k.rawValue)") as? Bool ?? true }
+    static func set(_ k: Kind, _ on: Bool) { UserDefaults.standard.set(on, forKey: "fb.\(k.rawValue)") }
+    static var soundsOn: Bool {
+        get { UserDefaults.standard.object(forKey: "fb.sounds") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "fb.sounds") }
+    }
+
+    static func play(_ k: Kind) {
+        guard enabled(k) else { return }
+        switch k {
+        case .tap: Haptics.tick()
+        case .done: Haptics.bump()
+        case .needsYou: Haptics.alert()
+        case .error: Haptics.triple()
+        }
+        if soundsOn, let name = k.sound, let s = NSSound(named: name) { s.volume = 0.35; s.play() }
+    }
+}
+
+struct FeedbackRow: View {
+    @State private var sounds = Feedback.soundsOn
+    @State private var kinds = Dictionary(uniqueKeysWithValues: Feedback.Kind.allCases.map { ($0, Feedback.enabled($0)) })
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Feedback for").font(Theme.sm()).foregroundStyle(Theme.ink2)
+            ForEach(Feedback.Kind.allCases, id: \.self) { k in
+                SelectPill(title: k.rawValue, selected: kinds[k] ?? true) {
+                    let v = !(kinds[k] ?? true); kinds[k] = v; Feedback.set(k, v); if v { Feedback.play(k) }
+                }
+            }
+            Spacer()
+            Text("Sounds").font(Theme.sm()).foregroundStyle(Theme.ink2)
+            GlassSwitch(isOn: Binding(get: { sounds }, set: { sounds = $0; Feedback.soundsOn = $0 }))
+        }
+    }
+}
+
+// MARK: - Shortcuts
+
+final class ShortcutsStore: ObservableObject {
+    static let shared = ShortcutsStore()
+    static let maxPinned = 6
+    @Published private(set) var all: [String] = []
+    @Published var pinned: [String] { didSet { UserDefaults.standard.set(pinned, forKey: "pinnedShortcuts") } }
+    @Published private(set) var running: String?
+    @Published private(set) var result: [String: String] = [:]   // name → "✓" / output / error
+
+    private init() {
+        pinned = UserDefaults.standard.stringArray(forKey: "pinnedShortcuts") ?? []
+        reload()
+    }
+
+    func reload() {
+        DispatchQueue.global().async {
+            let names = Self.cli(["list"]).out.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+            DispatchQueue.main.async { self.all = names.sorted() }
+        }
+    }
+
+    func toggle(_ name: String) {
+        if let i = pinned.firstIndex(of: name) { pinned.remove(at: i) }
+        else if pinned.count < Self.maxPinned { pinned.append(name) }
+    }
+
+    func run(_ name: String) {
+        guard running == nil else { return }
+        running = name; result[name] = nil
+        Feedback.play(.tap)
+        DispatchQueue.global().async {
+            let r = Self.cli(["run", name])
+            DispatchQueue.main.async {
+                self.running = nil
+                let out = r.out.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.result[name] = r.ok ? (out.isEmpty ? "✓ Done" : String(out.prefix(60))) : "Failed"
+                Feedback.play(r.ok ? .done : .error)
+            }
+        }
+    }
+
+    private static func cli(_ args: [String]) -> (ok: Bool, out: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        p.arguments = args
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+        do { try p.run() } catch { return (false, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus == 0, String(data: data, encoding: .utf8) ?? "")
+    }
+}
+
+struct ShortcutsPage: View {
+    @ObservedObject var store = ShortcutsStore.shared
+    @ObservedObject private var tint = Tint.shared
+    @State private var picking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(store.pinned, id: \.self) { name in
+                    let running = store.running == name
+                    Button { store.run(name) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if running { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "bolt.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(tint.color) }
+                            Spacer(minLength: 2)
+                            Text(name).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            Text(running ? "Running…" : (store.result[name] ?? "Click to run")).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(running ? tint.color.opacity(0.12) : Theme.chip))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(running ? tint.color.opacity(0.7) : .clear))
+                    }
+                    .buttonStyle(TileStyle())
+                    .contextMenu { Button("Unpin") { store.toggle(name) } }
+                }
+                if store.pinned.count < ShortcutsStore.maxPinned {
+                    Button { store.reload(); picking.toggle() } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
+                            Spacer(minLength: 2)
+                            Text("Add shortcut").font(Theme.md(.semibold)).foregroundStyle(Theme.ink2)
+                            Text("\(store.pinned.count) of \(ShortcutsStore.maxPinned)").font(Theme.sm()).foregroundStyle(Theme.ink3)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    }
+                    .buttonStyle(TileStyle())
+                }
+            }
+            if picking {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if store.all.isEmpty { Text("No shortcuts found. Make some in the Shortcuts app.").font(Theme.sm()).foregroundStyle(Theme.ink2) }
+                        ForEach(store.all, id: \.self) { n in
+                            SelectPill(title: n, selected: store.pinned.contains(n)) { Haptics.tick(); store.toggle(n) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Small views
+
+/// A pulsing dot: something needs you.
+struct PulseDot: View {
+    var color: Color = Theme.orange
+    @State private var on = false
+    var body: some View {
+        Circle().fill(color).frame(width: 7, height: 7)
+            .overlay(Circle().stroke(color, lineWidth: 2).scaleEffect(on ? 2.2 : 1).opacity(on ? 0 : 0.8))
+            .onAppear { withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { on = true } }
+    }
+}
+
+/// "in 25 min" / "now" / "4:30 PM".
+enum Relative {
+    static func until(_ d: Date) -> String {
+        let m = Int(d.timeIntervalSinceNow / 60)
+        if m <= 0 { return "now" }
+        if m < 60 { return "in \(m) min" }
+        if m < 60 * 12 { return "in \(m / 60) h \(m % 60) m" }
+        return d.formatted(date: .abbreviated, time: .shortened)
+    }
+}

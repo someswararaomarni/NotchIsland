@@ -256,7 +256,7 @@ final class CalendarStore: ObservableObject {
             // Pop open twice: at the lead time and at the start.
             let leadKey = id + "#lead", startKey = id + "#start"
             if !popped.contains(leadKey) { popped.insert(leadKey); a.needsInput = true }
-            else if mins <= 0.5, !popped.contains(startKey) { popped.insert(startKey); a.needsInput = true; Haptics.alert() }
+            else if mins <= 0.5, !popped.contains(startKey) { popped.insert(startKey); a.needsInput = true; Feedback.play(.needsYou) }
             else { a.needsInput = false }
             ActivityCenter.shared.upsert(a)
             if a.needsInput {   // back to a quiet countdown pill after the pop

@@ -113,7 +113,7 @@ final class PowerWatcher {
                                  icon: "battery.25", color: Theme.red)
             a.progress = Double(percent) / 100
             SystemActivities.flash(a, seconds: 8)
-            Haptics.alert()
+            Feedback.play(.error)
         }
         if onAC { warnedLow = false }
     }
@@ -251,6 +251,8 @@ final class Pomodoro: ObservableObject {
     static let activityID = "pomodoro"
 
     var isActive: Bool { running || remaining < total }
+    var progress: Double { total > 0 ? 1 - remaining / total : 0 }
+    var clock: String { String(format: "%d:%02d", Int(remaining) / 60, Int(remaining) % 60) }
 
     func start(minutes: Int? = nil) {
         if let m = minutes { focusMinutes = m; phase = .focus; round = 1; setPhase(.focus) }
@@ -296,8 +298,7 @@ final class Pomodoro: ObservableObject {
     }
 
     private func advance() {
-        Haptics.alert()
-        NSSound(named: "Glass")?.play()
+        Feedback.play(.done)
         let finished = phase
         if phase == .focus {
             setPhase(round % 4 == 0 ? .long : .short)

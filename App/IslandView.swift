@@ -5,25 +5,28 @@ import UniformTypeIdentifiers
 
 enum Theme {
     // Design A tokens
-    static let ink = Color(red: 0.90, green: 0.90, blue: 0.93)           // #e6e6ed primary text
-    static let ink2 = Color(red: 0.59, green: 0.59, blue: 0.62)          // #96969f secondary
-    static let ink3 = Color(red: 0.43, green: 0.43, blue: 0.47)          // #6e6e78 muted
-    static let chip = Color(red: 0.08, green: 0.08, blue: 0.094)         // #141418 tile / idle
-    static let btnSec = Color(red: 0.145, green: 0.145, blue: 0.17)      // #25252b controls
-    static let surface = Color(red: 0.094, green: 0.094, blue: 0.11)     // #18181c
-    static let hairline = Color(red: 0.165, green: 0.165, blue: 0.185)   // #2a2a2f
+    private static var light: Bool { Appearance.shared.isLight }
+    static var island: Color { light ? Color(red: 0.957, green: 0.957, blue: 0.97) : .black }
+    static var ink: Color { light ? Color(red: 0.11, green: 0.11, blue: 0.13) : Color(red: 0.90, green: 0.90, blue: 0.93) }
+    static var ink2: Color { light ? Color(red: 0.42, green: 0.42, blue: 0.46) : Color(red: 0.59, green: 0.59, blue: 0.62) }
+    static var ink3: Color { light ? Color(red: 0.56, green: 0.56, blue: 0.6) : Color(red: 0.43, green: 0.43, blue: 0.47) }
+    static var chip: Color { light ? .white : Color(red: 0.08, green: 0.08, blue: 0.094) }
+    static var btnSec: Color { light ? Color(red: 0.89, green: 0.89, blue: 0.91) : Color(red: 0.145, green: 0.145, blue: 0.17) }
+    static var surface: Color { light ? .white : Color(red: 0.094, green: 0.094, blue: 0.11) }
+    static var hairline: Color { light ? Color.black.opacity(0.1) : Color(red: 0.165, green: 0.165, blue: 0.185) }
     // Legacy names kept for existing views
-    static let card = Color.white.opacity(0.06)
-    static let cardHi = btnSec
-    static let secondary = ink2
+    static var card: Color { light ? Color.black.opacity(0.05) : Color.white.opacity(0.06) }
+    static var cardHi: Color { btnSec }
+    static var secondary: Color { ink2 }
     static var accent: Color { Tint.shared.color }                       // adaptive accent
     static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let red = Color(red: 1.0, green: 0.31, blue: 0.31)            // #ff5050
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
     // Type scale (design C): 14 / 12 / 10.5
-    static func lg(_ w: Font.Weight = .semibold) -> Font { .system(size: 14, weight: w) }
-    static func md(_ w: Font.Weight = .medium) -> Font { .system(size: 12, weight: w) }
-    static func sm(_ w: Font.Weight = .regular) -> Font { .system(size: 10.5, weight: w) }
+    static func lg(_ w: Font.Weight = .semibold) -> Font { .system(size: 14 * Appearance.shared.textScale, weight: w) }
+    static func md(_ w: Font.Weight = .medium) -> Font { .system(size: 12 * Appearance.shared.textScale, weight: w) }
+    static func sm(_ w: Font.Weight = .regular) -> Font { .system(size: 10.5 * Appearance.shared.textScale, weight: w) }
+    static var gap: CGFloat { 8 * Appearance.shared.spacing }
 }
 
 struct PillButtonStyle: ButtonStyle {
@@ -178,7 +181,8 @@ struct IslandView: View {
     @Namespace private var artNS
 
     /// Something worth colouring the pill for: media playing or a running task.
-    private var isActive: Bool { music.playing || (live.top.map { !$0.finished } ?? false) }
+    private var isActive: Bool { music.playing || Pomodoro.shared.isActive || (live.top.map { !$0.finished } ?? false) }
+    @ObservedObject private var appearance = Appearance.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -186,7 +190,8 @@ struct IslandView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, appearance.isLight ? .light : .dark)
+        .id(appearance.revision)
     }
 
     static let liveStripHeight: CGFloat = 38
@@ -225,7 +230,7 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
         .background {
             ZStack {
-                Color.black   // design A: pure black island; colour lives in the accent, not the surface
+                Theme.island   // black (or light) island; colour lives in the accent, not the surface
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 14,
@@ -250,7 +255,7 @@ struct IslandView: View {
         .onAppear {
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { breathe = true }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.ink)
         .animation(Motion.morph, value: size)
         .onHover { inside in
             collapseWork?.cancel()
@@ -277,6 +282,7 @@ struct CompactView: View {
     @ObservedObject var vault = VaultStore.shared
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var pomo = Pomodoro.shared
 
     var body: some View {
         let acts = live.sorted
@@ -287,6 +293,9 @@ struct CompactView: View {
                     (Text(a.title.components(separatedBy: " ").first ?? a.title).foregroundStyle(Theme.ink)
                      + Text(" · " + shortStatus(a)).foregroundStyle(Theme.ink3))
                         .lineLimit(1)
+                } else if pomo.isActive {
+                    ProgressRing(progress: pomo.progress, color: tint.color, size: 16, line: 2.5) { EmptyView() }
+                    Text("Focus").foregroundStyle(Theme.ink2)
                 } else if music.playing {
                     Artwork(url: music.artworkURL, size: 20, radius: 5, site: music.site)
                         .matchedGeometryEffect(id: "art", in: artNS)   // flies into the player when opening
@@ -300,8 +309,10 @@ struct CompactView: View {
             Spacer().frame(width: notchWidth)
             HStack(spacing: 6) {
                 if let a = acts.first, a.needsInput {
-                    Image(systemName: a.kind == .agent ? "hand.raised.fill" : "bell.fill").font(.system(size: 10, weight: .bold))
-                    Text(a.kind == .agent ? "Approve" : "Now")
+                    Text(a.kind == .agent ? "needs you" : "Now")
+                    PulseDot(color: Theme.orange)
+                } else if acts.isEmpty, pomo.isActive {
+                    Text(pomo.clock).font(Theme.sm(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
                 } else if acts.count > 1 {
                     ActivityGlyph(activity: acts[1], size: 18)
                     if acts.count > 2 { Text("+\(acts.count - 2)").foregroundStyle(Theme.ink3) }
@@ -386,9 +397,9 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, updates, allTools
+    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, updates, shortcuts, allTools
     /// Every tool, in default order. New tools are added here (they appear in "All tools"; users pin what they want).
-    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls, .updates]
+    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls, .shortcuts, .updates]
     var icon: String {
         switch self {
         case .music: return "music.note"
@@ -400,6 +411,7 @@ enum Page: Hashable {
         case .clipboard: return "doc.on.clipboard"
         case .focus: return "timer"
         case .updates: return "arrow.down.circle"
+        case .shortcuts: return "bolt.fill"
         case .allTools: return "square.grid.3x3.fill"
         case .activity: return "sparkle"
         }
@@ -415,6 +427,7 @@ enum Page: Hashable {
         case .clipboard: return "Clipboard & Note"
         case .focus: return "Focus"
         case .updates: return "Updates"
+        case .shortcuts: return "Shortcuts"
         case .allTools: return "All tools"
         case .activity(let id): return id
         }
@@ -1125,7 +1138,10 @@ struct ControlsTab: View {
                     }
                     Spacer()
                 }
+                Divider().overlay(Theme.hairline)
+                AppearanceRow()
                 HapticsRow()
+                FeedbackRow()
                 ClaudeSetupRow()
                 CodexSetupRow()
             }

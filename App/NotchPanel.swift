@@ -103,6 +103,8 @@ final class NotchPanel: NSPanel {
         switch e.keyCode {
         case 123: state.navigate(.step(-1))          // ←
         case 124: state.navigate(.step(1))           // →
+        case 126: state.navigate(.step(-2))          // ↑ previous in the Now stack
+        case 125: state.navigate(.step(2))           // ↓ next in the Now stack
         case 53:                                     // Esc: back from a tool, else close
             if case .detail = state.route { withAnimation(Motion.morph) { state.route = .hub } }
             else { state.setExpanded(false) }

@@ -6,6 +6,8 @@ import CoreImage
 final class Tint: ObservableObject {
     static let shared = Tint()
     static let fallback = Color(red: 0.04, green: 0.52, blue: 1.0)      // #0a84ff
+    static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)       // #d97757
+    static let update = Color(red: 0.19, green: 0.82, blue: 0.35)       // green
 
     @Published private(set) var color: Color = Tint.fallback
     private var artCache: [URL: Color] = [:]
@@ -25,9 +27,12 @@ final class Tint: ObservableObject {
     }
 
     private func compute() -> Color {
-        if let a = ActivityCenter.shared.top, !a.finished { return a.color }
+        if let a = ActivityCenter.shared.top, !a.finished {
+            if a.kind == .agent, (a.id + a.title).localizedCaseInsensitiveContains("claude") { return Self.claude }
+            return a.color
+        }
         let m = MusicController.shared
-        guard !m.title.isEmpty else { return Self.fallback }
+        guard !m.title.isEmpty else { return Updater.shared.available != nil ? Self.update : Self.fallback }
         if let url = m.artworkURL {
             if let c = artCache[url] { return c }
             loadArt(url)

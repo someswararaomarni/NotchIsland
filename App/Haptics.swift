@@ -18,6 +18,11 @@ enum Haptics {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { perform(.generic) }
     }
 
+    /// Three short taps: something went wrong.
+    static func triple() {
+        for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1 * Double(i)) { perform(.generic) } }
+    }
+
     private static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
         guard enabled else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)

@@ -37,6 +37,7 @@ enum NowContent: Equatable {
 extension IslandState {
     /// The "Now" content: focused or most important unfinished activity, else playing music.
     func nowContent(live: ActivityCenter, music: MusicController) -> NowContent? {
+        if focusedActivity == "__music", !music.title.isEmpty { return .music }
         if let id = focusedActivity, let a = live.activities.first(where: { $0.id == id }) { return .activity(a) }
         if let a = live.top, !a.finished { return .activity(a) }
         if !music.title.isEmpty { return .music }
@@ -68,8 +69,10 @@ struct LivingExpanded: View {
                 case .now:
                     switch now {
                     case .activity(let a):
-                        if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
-                    case .music: NowMusic(artNS: artNS, showDetails: true)
+                        StackedNow(current: a.id) {
+                            if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
+                        }
+                    case .music: StackedNow(current: "music") { NowMusic(artNS: artNS, showDetails: true) }
                     case nil: Hub(go: go)
                     }
                 case .hub: Hub(go: go)
@@ -78,9 +81,7 @@ struct LivingExpanded: View {
                 }
             }
             .id(routeKey)
-            .transition(.asymmetric(
-                insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)).combined(with: .offset(y: -6)),
-                removal: .opacity.animation(.easeOut(duration: 0.12))))
+            .transition(routeTransition)
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 14)
@@ -95,6 +96,8 @@ struct LivingExpanded: View {
         .onChange(of: state.nav?.1) { _, _ in
             guard let n = state.nav?.0 else { return }
             switch n {
+            case .step(let d) where route == .now && NowStack.items.count > 1 && abs(d) == 2:
+                NowStack.cycle(d > 0 ? 1 : -1, state: state)
             case .step(let d):
                 if d > 0 { go(route == .hub ? (now != nil ? .now : .hub) : .hub) } else { go(now != nil ? .now : .hub) }
             case .jump(let i):
@@ -102,6 +105,18 @@ struct LivingExpanded: View {
                 if tiles.indices.contains(i) { go(.detail(tiles[i])) }
             }
         }
+    }
+
+    /// Detail pages grow out of the tile that opened them and shrink into it again.
+    private var routeTransition: AnyTransition {
+        if case .detail = route {
+            let a = GrowOrigin.anchor
+            return .asymmetric(insertion: .scale(scale: 0.25, anchor: a).combined(with: .opacity),
+                               removal: .scale(scale: 0.25, anchor: a).combined(with: .opacity))
+        }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)).combined(with: .offset(y: -6)),
+            removal: .opacity.animation(.easeOut(duration: 0.12)))
     }
 
     private var routeKey: String {
@@ -525,7 +540,7 @@ struct ToolTile {
             return ToolTile(icon: "bell.fill", color: Theme.red, title: "Notifications",
                             sub: notes.total == 0 ? "All clear" : "\(notes.total) new")
         case .calendar:
-            let next = cal.events.first.map { "\($0.title ?? "") · \($0.startDate.formatted(date: .omitted, time: .shortened))" }
+            let next = cal.events.first(where: { $0.endDate > Date() }).map { "\(Relative.until($0.startDate)) · \($0.title ?? "")" }
             return ToolTile(icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1), title: "Calendar",
                             sub: !cal.calendarAccess ? "Tap to connect" : (next ?? "Nothing upcoming"))
         case .screenshots:
@@ -537,6 +552,7 @@ struct ToolTile {
         case .clipboard:
             return ToolTile(icon: "doc.on.clipboard.fill", color: Color(red: 0.75, green: 0.35, blue: 0.95), title: "Clipboard",
                             sub: clip.items.isEmpty ? "Copy something" : "\(clip.items.count) items")
+        /* preview line for clipboard handled in ToolTileView */
         case .focus:
             let m = Int(pomo.remaining) / 60, s = Int(pomo.remaining) % 60
             return ToolTile(icon: "timer", color: Theme.green, title: "Focus",
@@ -549,6 +565,10 @@ struct ToolTile {
             let u = Updater.shared
             return ToolTile(icon: "arrow.down.circle.fill", color: Theme.accent, title: "Updates",
                             sub: u.available.map { "\($0) available" } ?? "Version \(u.version)")
+        case .shortcuts:
+            let sc = ShortcutsStore.shared
+            return ToolTile(icon: "bolt.fill", color: Color(red: 0.98, green: 0.45, blue: 0.6), title: "Shortcuts",
+                            sub: sc.running.map { "Running \($0)…" } ?? (sc.pinned.isEmpty ? "Pin your shortcuts" : "\(sc.pinned.count) favourites"))
         case .allTools:
             return ToolTile(icon: "square.grid.3x3.fill", color: .white, title: "All tools",
                             sub: "\(HubConfig.shared.unpinned.count) more")
@@ -568,6 +588,42 @@ struct ToolTileView: View {
     @ObservedObject private var tint = Tint.shared
     @ObservedObject private var music = MusicController.shared
     @ObservedObject private var pomo = Pomodoro.shared
+    @ObservedObject private var clip = ClipboardHistory.shared
+    @ObservedObject private var shortcuts = ShortcutsStore.shared
+
+    /// Small live visual at the top of the tile: cover, focus ring, or the tool's icon.
+    @ViewBuilder private func preview(_ t: ToolTile) -> some View {
+        if page == .music, !music.title.isEmpty {
+            Artwork(url: music.artworkURL, size: 26, radius: 6, site: music.site)
+            if music.playing { Equalizer().scaleEffect(0.7) }
+        } else if page == .focus, pomo.isActive {
+            ProgressRing(progress: pomo.progress, color: tint.color, size: 24, line: 3.5) { EmptyView() }
+        } else if page == .shortcuts, shortcuts.running != nil {
+            ProgressView().controlSize(.mini)
+        } else {
+            Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(live ? tint.color : (t.color == .white ? Theme.ink2 : t.color))
+        }
+    }
+
+    private func headline(_ t: ToolTile) -> String {
+        switch page {
+        case .music where !music.title.isEmpty: return music.title
+        case .focus where pomo.isActive: return "\(pomo.phase.rawValue) · \(pomo.clock)"
+        default: return t.title
+        }
+    }
+
+    private func subline(_ t: ToolTile) -> String {
+        switch page {
+        case .music where !music.title.isEmpty: return music.artist.isEmpty ? music.app : music.artist
+        case .focus where pomo.isActive: return pomo.running ? "Focusing" : "Paused"
+        case .clipboard:
+            if let first = clip.items.first { return first.text.map { $0.replacingOccurrences(of: "\n", with: " ") } ?? "Image" }
+            return t.sub
+        default: return t.sub
+        }
+    }
 
     /// Tiles with something live get the accent outline (design C).
     private var live: Bool {
@@ -576,6 +632,7 @@ struct ToolTileView: View {
         case .focus: return pomo.isActive
         case .notifications: return NotificationStore.shared.total > 0
         case .updates: return Updater.shared.available != nil
+        case .shortcuts: return shortcuts.running != nil
         default: return false
         }
     }
@@ -584,9 +641,8 @@ struct ToolTileView: View {
         let t = ToolTile.make(page)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(live ? tint.color : (t.color == .white ? Theme.ink2 : t.color))
+                HStack(spacing: 6) {
+                    preview(t)
                     Spacer()
                     if page == .notifications, NotificationStore.shared.total > 0 {
                         Text("\(NotificationStore.shared.total)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
@@ -594,8 +650,9 @@ struct ToolTileView: View {
                     }
                 }
                 Spacer(minLength: 2)
-                Text(t.title).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(t.sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                Text(headline(t)).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(subline(t)).font(page == .clipboard && !clip.items.isEmpty ? .system(size: 10.5 * Appearance.shared.textScale, design: .monospaced) : Theme.sm())
+                    .foregroundStyle(Theme.ink2).lineLimit(1)
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: compact ? 64 : 70, alignment: .leading)
@@ -653,7 +710,10 @@ struct Hub: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
-                    ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) { go(.detail(p)) }
+                    ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) {
+                        GrowOrigin.anchor = UnitPoint(x: (Double(i % 4) + 0.5) / 4, y: i < 4 ? 0.3 : 0.8)
+                        go(.detail(p))
+                    }
                 }
             }
         }
@@ -885,6 +945,63 @@ struct Stepper5: View {
 }
 
 /// Reports scroll-wheel steps over a view (one call per notch / gesture chunk).
+enum GrowOrigin { static var anchor = UnitPoint(x: 0.5, y: 0.3) }
+
+enum NowStack {
+    /// Unfinished activities, then music.
+    static var items: [String] {
+        var ids = ActivityCenter.shared.sorted.filter { !$0.finished }.map(\.id)
+        if !MusicController.shared.title.isEmpty { ids.append("music") }
+        return ids
+    }
+
+    static func cycle(_ d: Int, state: IslandState) {
+        let ids = items
+        guard ids.count > 1 else { return }
+        let cur = state.focusedActivity ?? (ActivityCenter.shared.top.flatMap { $0.finished ? nil : $0.id } ?? "music")
+        let i = ids.firstIndex(of: cur) ?? 0
+        let next = ids[(i + d + ids.count) % ids.count]
+        Haptics.tick()
+        withAnimation(Motion.morph) { state.focusedActivity = next == "music" ? "__music" : next }
+    }
+
+}
+
+/// Now with several things running: a stack you scroll / ↑↓ through, with dots.
+struct StackedNow<Content: View>: View {
+    let current: String
+    @ViewBuilder var content: Content
+    @EnvironmentObject var state: IslandState
+    @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject var music = MusicController.shared
+
+    var body: some View {
+        let ids = NowStack.items
+        ZStack(alignment: .top) {
+            if ids.count > 1 {
+                // Peeking cards behind
+                ForEach(1..<min(3, ids.count), id: \.self) { k in
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.chip)
+                        .frame(height: 12).padding(.horizontal, CGFloat(k) * 14)
+                        .offset(y: -CGFloat(k) * 4).opacity(0.6 / Double(k))
+                }
+            }
+            content
+        }
+        .overlay(alignment: .bottom) {
+            if ids.count > 1 {
+                HStack(spacing: 5) {
+                    ForEach(ids, id: \.self) { id in
+                        Circle().fill(id == current ? Theme.ink : Theme.ink3.opacity(0.5)).frame(width: 5, height: 5)
+                            .onTapGesture { withAnimation(Motion.morph) { state.focusedActivity = id == "music" ? "__music" : id } }
+                    }
+                }
+                .offset(y: 10)
+            }
+        }
+    }
+}
+
 struct ScrollCatcher: NSViewRepresentable {
     var onScroll: (CGFloat) -> Void
     func makeNSView(context: Context) -> NSView { V(onScroll: onScroll) }
@@ -929,6 +1046,7 @@ struct DetailPage: View {
             case .controls: ControlsTab()
             case .focus: FocusPage()
             case .updates: UpdatesPage()
+            case .shortcuts: ShortcutsPage()
             case .allTools: EmptyView()   // handled by LivingExpanded
             case .activity: EmptyView()
             }
