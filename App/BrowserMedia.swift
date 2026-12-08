@@ -58,7 +58,8 @@ enum BrowserMedia {
 
     /// JavaScript that returns the tab's media state as one string.
     private static let stateJS = """
-    (function(){var v=document.querySelector('video')||document.querySelector('audio');if(!v&&navigator.mediaSession&&navigator.mediaSession.metadata&&location.host.indexOf('music.amazon')>=0){v={paused:navigator.mediaSession.playbackState!=='playing',currentTime:0,duration:0};}if(!v)return '';\
+    (function(){var all=[].slice.call(document.querySelectorAll('video,audio'));var v=all.filter(function(e){return !e.paused;})[0]||all[0];\
+    if(location.host.indexOf('music.amazon')>=0&&navigator.mediaSession&&navigator.mediaSession.metadata&&(!v||v.paused||!v.currentSrc)){v={paused:navigator.mediaSession.playbackState!=='playing',currentTime:0,duration:0};}if(!v)return '';\
     var m=navigator.mediaSession&&navigator.mediaSession.metadata;\
     var t=(m&&m.title)||document.title.replace(/ - YouTube( Music)?$/,'').replace(/ [|] Amazon Music$/,'');\
     var a=(m&&m.artist)||'';var art='';\
@@ -206,7 +207,7 @@ enum BrowserMedia {
             repeat with t in tabs of w
               set u to URL of t
               set k to \(keyExpr)
-              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" then
+              if u contains "youtube.com/watch" or u contains "youtube.com/shorts" or u contains "music.youtube.com" or u contains "netflix.com/watch" or u contains "primevideo.com" or u contains "amazon.com/gp/video" or u contains "hotstar.com" or u contains "music.amazon." then
                 set r to \(exec(b, stateJS))
                 if r is not missing value and r is not "" then set out to out & u & "\(sep)" & k & "\(sep)" & r & linefeed
               end if

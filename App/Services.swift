@@ -415,17 +415,23 @@ final class MusicController: ObservableObject {
                 // use the title read from the page, and drop the browser icon as artwork.
                 let ott = b.map { [.netflix, .prime, .hotstar].contains($0.site) } ?? false
                 let pageTitle = b?.title ?? ""
-                let usepage = b != nil && !pageTitle.isEmpty && (ott || n.title == b?.site.rawValue)
+                // The page is the truth when macOS's Now Playing is stale (a closed tab, another site playing).
+                let norm = { (x: String) in x.lowercased().filter { $0.isLetter || $0.isNumber } }
+                let mismatch = b.map { pb in
+                    let a = norm(n.title), c = norm(pb.title)
+                    return !(a.isEmpty || c.isEmpty || a.contains(c) || c.contains(a)) || (pb.playing != n.playing)
+                } ?? false
+                let usepage = b != nil && !pageTitle.isEmpty && (ott || n.title == b?.site.rawValue || mismatch)
                 DispatchQueue.main.async {
                     self.busy = false
                     self.app = appName
                     self.title = usepage ? pageTitle : n.title
                     self.artist = usepage ? (b?.artist ?? "") : (n.artist.isEmpty ? n.album : n.artist)
-                    self.album = n.artist.isEmpty ? "" : n.album
-                    self.playing = n.playing
-                    self.artworkURL = ott ? b?.artwork : (n.artwork ?? b?.artwork)
-                    self.position = n.position
-                    self.duration = n.duration
+                    self.album = usepage ? "" : (n.artist.isEmpty ? "" : n.album)
+                    self.playing = usepage ? (b?.playing ?? n.playing) : n.playing
+                    self.artworkURL = (ott || mismatch) ? b?.artwork : (n.artwork ?? b?.artwork)
+                    self.position = usepage && (b?.duration ?? 0) > 0 ? (b?.position ?? n.position) : n.position
+                    self.duration = usepage && (b?.duration ?? 0) > 0 ? (b?.duration ?? n.duration) : n.duration
                     self.positionStamp = Date()
                     self.browser = b
                     self.adShowing = b?.adShowing ?? false
