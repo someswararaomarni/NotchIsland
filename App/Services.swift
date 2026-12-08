@@ -345,6 +345,10 @@ final class MusicController: ObservableObject {
     @Published var position: Double = 0      // seconds
     @Published var duration: Double = 0      // seconds
     @Published var positionStamp = Date()    // when `position` was read, to animate between polls
+    /// While you drag the timeline: where you're dragging to (lyrics follow it live).
+    @Published var scrubPreview: Double?
+    /// The time to show: the drag position while scrubbing, else the live playhead.
+    var shownPosition: Double { scrubPreview ?? livePosition }
     @Published var adShowing = false
     @Published var browserHint: String?      // set when a browser blocks JavaScript from Apple Events
     @Published private(set) var browser: BrowserMedia.State?

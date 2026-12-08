@@ -289,6 +289,8 @@ final class NotchPanel: NSPanel {
 /// While the island is open, SwiftUI's own drop targets (e.g. the Vault page) handle drops.
 final class DropHostingView: NSHostingView<AnyView> {
     weak var panel: NotchPanel?
+    /// The island is never the active app, so take the very first click/drag (timeline scrubbing, sliders).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var ours = false
 
     private func urls(_ info: NSDraggingInfo) -> [URL] {

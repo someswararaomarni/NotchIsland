@@ -597,8 +597,14 @@ struct ScrubBar: View {
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in dragging = min(max(v.location.x / g.size.width, 0), 1) * music.duration }
-                        .onEnded { _ in if let d = dragging { music.seek(to: d); Haptics.tick() }; dragging = nil })
+                        .onChanged { v in
+                            dragging = min(max(v.location.x / g.size.width, 0), 1) * music.duration
+                            music.scrubPreview = dragging
+                        }
+                        .onEnded { _ in
+                            if let d = dragging { music.seek(to: d); Haptics.tick() }
+                            dragging = nil; music.scrubPreview = nil
+                        })
                     .onHover { h in withAnimation(.spring(response: 0.25)) { hover = h } }
                 }
                 .frame(height: 14)

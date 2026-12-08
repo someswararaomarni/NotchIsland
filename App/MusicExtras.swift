@@ -88,7 +88,7 @@ struct LyricsView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let i = lyrics.index(at: music.livePosition)
+            let i = lyrics.index(at: music.shownPosition)
             VStack(alignment: .leading, spacing: 6) {
                 switch lyrics.state {
                 case .loading: Text("Finding lyrics…").font(Theme.md()).foregroundStyle(Theme.ink2)
@@ -279,7 +279,7 @@ struct BigLyrics: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 20)) { _ in
-            let t = music.livePosition
+            let t = music.shownPosition
             let i = lyrics.index(at: t)
             Group {
                 switch lyrics.state {
