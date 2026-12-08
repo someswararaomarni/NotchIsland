@@ -426,7 +426,6 @@ struct NowMusic: View {
     private var detailLine: String {
         var parts: [String] = []
         if !music.album.isEmpty, music.album != music.artist { parts.append(music.album) }
-        if music.duration > 0 { parts.append(SongProgress.time(music.duration)) }
         return parts.joined(separator: " · ")
     }
 
