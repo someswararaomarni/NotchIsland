@@ -9,9 +9,12 @@ enum Haptics {
     }
 
     /// Light tick: a card snapping into place, a chip tapped.
-    static func tick() { perform(.alignment) }
+    static func tick() { perform(.generic) }
     /// Gentle bump: the island opening.
-    static func bump() { perform(.levelChange) }
+    static func bump() {
+        perform(.levelChange)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.07) { perform(.generic) }
+    }
     /// Firm double tap: something needs you.
     static func alert() {
         perform(.generic)
@@ -25,6 +28,7 @@ enum Haptics {
 
     private static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
         guard enabled else { return }
+        // .now plays even when NotchIsland isn't the active app (the island never activates it).
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
 }
