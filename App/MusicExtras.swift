@@ -373,15 +373,6 @@ struct InstrumentalBreak: View {
                     }
                 }
                 .frame(height: 28)
-                HStack(spacing: 7) {
-                    ForEach(0..<3, id: \.self) { i in
-                        let fill = max(0, min(1, progress * 3 - Double(i)))
-                        Circle().fill(Theme.ink.opacity(0.25))
-                            .overlay(Circle().fill(Theme.ink).scaleEffect(fill))
-                            .frame(width: 7, height: 7)
-                            .scaleEffect(1 + 0.15 * CGFloat(sin(t * 3 + Double(i))))
-                    }
-                }
             }
         }
     }
