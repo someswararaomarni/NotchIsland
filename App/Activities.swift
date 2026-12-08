@@ -107,6 +107,14 @@ final class ActivityCenter: ObservableObject {
         pendingPermissions[id] = respond
     }
 
+    /// You answered in the terminal (Claude moved on): close the island's card without sending anything.
+    func resolvedElsewhere(_ id: String) {
+        guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
+        respond(.terminal)
+        update(id) { $0.permissionPending = false; $0.needsInput = false; $0.approval = nil; $0.detail = nil }
+    }
+    var hasPending: Set<String> { Set(pendingPermissions.keys) }
+
     func answer(_ id: String, _ a: PermissionAnswer) {
         guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
         respond(a)
@@ -152,6 +160,11 @@ enum ClaudeHookMapper {
                          appBundleID: (json["_app"] as? String) ?? terminalBundle())
         }
 
+        // Any new activity from this session means the pending prompt was answered in the terminal.
+        if ["PreToolUse", "PostToolUse", "Stop", "SubagentStop", "UserPromptSubmit", "SessionEnd"].contains(event),
+           center.hasPending.contains(id) {
+            center.resolvedElsewhere(id)
+        }
         switch event {
         case "SessionStart", "UserPromptSubmit":
             var a = base()
@@ -226,15 +239,46 @@ enum ClaudeHookMapper {
                 if let s = suggestions, !s.isEmpty { d["updatedPermissions"] = s }
                 body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": d]]
             case .deny(let note):
-                let msg = (note?.isEmpty == false) ? note! : "Denied from NotchIsland"
+                // A reason is guidance, not a stop: tell Claude what to do and keep it working.
+                let msg = (note?.isEmpty == false) ? ClaudeHookMapper.guidance(for: note!) : "The user declined this from NotchIsland. Don't retry it; continue with another approach or ask what they'd prefer."
                 body = ["hookSpecificOutput": ["hookEventName": "PermissionRequest",
-                                               "decision": ["behavior": "deny", "message": msg]]]
+                                               "decision": ["behavior": "deny", "message": msg, "interrupt": false]]]
             case .terminal:
                 body = [:]   // no decision: Claude shows its normal prompt in the terminal
             }
             respond((try? JSONSerialization.data(withJSONObject: body)) ?? Data("{}".utf8))
         }
         center.upsert(a)
+    }
+
+    /// Quick-reply reasons become clear instructions so Claude carries on instead of stopping.
+    static func guidance(for reason: String) -> String {
+        switch reason {
+        case "Explain first":
+            return "Not approved yet. Explain in one or two sentences what this does and why it's needed, then request it again so the user can approve it. Keep working on the task."
+        case "Run tests first":
+            return "Not approved yet. Run the project's tests first, report the result, then request this again."
+        case "Push to a branch":
+            return "Don't push to main. Create or use a feature branch, push that instead, and continue."
+        case "Not now":
+            return "The user declined this for now. Skip this step, continue with the rest of the task, and mention it at the end."
+        case "Don't delete that":
+            return "Don't delete those files. Find another way that keeps them, and continue."
+        case "Don't install that":
+            return "Don't install new packages. Use what's already available, and continue."
+        case "Smaller change":
+            return "Not approved: make a smaller, more focused change, then request it again."
+        case "Don't touch this file":
+            return "Don't modify this file. Make the change elsewhere or explain why it's needed, and continue."
+        case "Simplify it":
+            return "Simplify the plan: fewer steps, smallest change that works. Then present it again."
+        case "Add tests":
+            return "Add a step to write or run tests to the plan, then present it again."
+        case "Ask me first":
+            return "Ask the user any open questions before planning further, then present the plan again."
+        default:
+            return "The user declined with this note: \"\(reason)\". Follow it and continue with the task."
+        }
     }
 
     /// Turns the hook's tool input into something readable: the command, a diff, or the plan's steps.
