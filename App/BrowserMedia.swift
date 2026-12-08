@@ -109,6 +109,9 @@ enum BrowserMedia {
     enum Command { case toggle, next, previous, back10, forward10, skipAd, skipIntro }
 
     static func send(_ cmd: Command, to s: State) {
+        if s.site == .spotifyWeb, cmd == .back10 || cmd == .forward10 {
+            seek(to: s.position + (cmd == .forward10 ? 10 : -10), in: s); return
+        }
         let js: String
         let video = "var v=document.querySelector('video')||document.querySelector('audio');"
         switch cmd {
@@ -151,6 +154,12 @@ enum BrowserMedia {
     /// Sets the playback position of the tab's video (Netflix disallows seeking from scripts; it's skipped there).
     static func seek(to seconds: Double, in s: State) {
         guard s.site != .netflix else { return }
+        if s.site == .spotifyWeb, s.duration > 0 {
+            // Spotify web plays audio its own way: click its timeline at the right spot, like you would.
+            let f = max(0, min(1, seconds / s.duration))
+            run("(function(){var bar=document.querySelector('[data-testid=playback-progressbar] [data-testid=progress-bar]')||document.querySelector('[data-testid=progress-bar]');if(!bar)return;var r=bar.getBoundingClientRect();var x=r.left+r.width*\(f),y=r.top+r.height/2;var o={bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:1,isPrimary:true,button:0};['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){bar.dispatchEvent(t.indexOf('pointer')===0?new PointerEvent(t,o):new MouseEvent(t,o));});})()", in: s)
+            return
+        }
         run("var v=document.querySelector('video');if(v){v.currentTime=\(seconds);}", in: s)
     }
 

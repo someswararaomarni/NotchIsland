@@ -4,6 +4,8 @@ Last updated: 8 Dec 2026 (after 1.4.1)
 
 ## Needs finishing / known issues
 
+- **Amazon Music web: timeline drag and ±10 s** don't seek yet (its player isn't a normal media element). Spotify web seeking works by clicking its own timeline; do the same for Amazon once its timeline element is identified (needs an Amazon tab open to inspect).
+
 - **Notification replies** (not in release notes yet)
   - Messages: sends via AppleScript; not confirmed with real notifications (needs the chat id in `thre`).
   - WhatsApp: notifications only carry a private `@lid` id, so the island opens WhatsApp, searches the chat by name and pastes. Rebuilt to fill fields via Accessibility and post keys only to WhatsApp; not yet confirmed working.
