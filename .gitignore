@@ -16,3 +16,6 @@ Resources/
 
 # Swift package checkouts (Sparkle)
 .spm/
+
+# Juice design explorations (local only)
+designs/

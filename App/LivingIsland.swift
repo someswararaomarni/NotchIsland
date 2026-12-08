@@ -15,15 +15,17 @@ enum LivingLayout {
         switch route {
         case .now:
             switch now {
-            case .activity(let a): return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
-            case .music: return CGSize(width: 610, height: 226)
-            case nil: return hubSize
+            case .activity(let a):
+                if a.kind == .agent { return CGSize(width: 560, height: a.detail != nil ? 214 : 186) }
+                return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
+            case .music: return CGSize(width: 640, height: 264)
+            case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
             }
-        case .hub: return hubSize
+        case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
         case .detail: return CGSize(width: 640, height: 268)
         }
     }
-    static let hubSize = CGSize(width: 640, height: 262)
+    static let hubSize = CGSize(width: 640, height: 172)
     static let max = CGSize(width: 640, height: 268)
 }
 
@@ -65,7 +67,8 @@ struct LivingExpanded: View {
                 switch route {
                 case .now:
                     switch now {
-                    case .activity(let a): ActivityCard(activity: a) { go(.hub) }
+                    case .activity(let a):
+                        if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
                     case .music: NowMusic(artNS: artNS, showDetails: true)
                     case nil: Hub(go: go)
                     }
@@ -134,7 +137,7 @@ struct TopBar: View {
                     .buttonStyle(PlainIconStyle())
                     .accessibilityLabel("Back")
                 }
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                Text(title).font(Theme.lg()).kerning(-0.3).foregroundStyle(Theme.ink)
                     .contentTransition(.opacity)
                 if live.activities.count > 1, route == .now {
                     Text("+\(live.activities.count - 1)").font(.system(size: 10, weight: .bold))
@@ -158,8 +161,8 @@ struct TopBar: View {
                                     .padding(.horizontal, 4).frame(height: 14).background(Capsule().fill(.white.opacity(0.15)))
                             }
                         }
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .background(Capsule().fill(.white.opacity(0.08)))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.btnSec))
                     }
                     .buttonStyle(PressableStyle())
                     .foregroundStyle(.white.opacity(0.85))
@@ -208,6 +211,100 @@ struct PlainIconStyle: ButtonStyle {
     }
 }
 
+// MARK: - Now: AI agent (design A)
+
+struct AgentCard: View {
+    let activity: LiveActivity
+    @ObservedObject private var tint = Tint.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(activity.color.opacity(0.16))
+                    if let icon = AppIcons.icon(for: activity.appBundleID) {
+                        Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                    } else {
+                        Image(systemName: activity.icon).font(.system(size: 12, weight: .bold)).foregroundStyle(activity.color)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(headline).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(activity.subtitle).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                }
+                Spacer()
+                Text(status.0).font(Theme.sm(.semibold)).foregroundStyle(status.1)
+            }
+            // Steps on one line
+            if !activity.steps.isEmpty {
+                HStack(spacing: 14) {
+                    ForEach(activity.steps.suffix(3)) { st in
+                        HStack(spacing: 6) {
+                            switch st.state {
+                            case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                            case .current: Circle().fill(activity.color).frame(width: 6, height: 6).shadow(color: activity.color, radius: 4)
+                            case .pending: Circle().strokeBorder(Theme.ink3).frame(width: 6, height: 6)
+                            }
+                            Text(st.text).lineLimit(1)
+                        }
+                        .font(.system(size: 11, weight: st.state == .current ? .medium : .regular))
+                        .foregroundStyle(st.state == .current ? Theme.ink : (st.state == .done ? Theme.ink2 : Theme.ink3))
+                    }
+                }
+            }
+            // Command preview
+            if let d = activity.detail {
+                HStack(spacing: 8) {
+                    Text("$").foregroundStyle(activity.color)
+                    Text(d.replacingOccurrences(of: "Wants to run: ", with: "")).foregroundStyle(Color(white: 0.89)).lineLimit(1)
+                }
+                .font(.system(size: 12, design: .monospaced))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(UnevenRoundedRectangle(bottomTrailingRadius: 6, topTrailingRadius: 6).fill(Color(white: 0.07)))
+                .overlay(alignment: .leading) { Rectangle().fill(activity.color).frame(width: 2) }
+            }
+            Spacer(minLength: 0)
+            // Actions
+            HStack(spacing: 8) {
+                if let b = activity.appBundleID {
+                    Button(activity.permissionPending ? "In terminal" : "Open") {
+                        if activity.permissionPending { ActivityCenter.shared.answer(activity.id, .terminal) }
+                        NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                    }
+                    .buttonStyle(.plain).font(Theme.sm(.medium)).foregroundStyle(Theme.ink2)
+                }
+                Spacer()
+                if activity.permissionPending {
+                    Button("Deny") { ActivityCenter.shared.answer(activity.id, .deny) }
+                        .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
+                    Button("Allow") { ActivityCenter.shared.answer(activity.id, .allow) }
+                        .buttonStyle(PillButtonStyle(fill: tint.color))
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Dismiss") { ActivityCenter.shared.remove(activity.id) }
+                        .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
+                }
+            }
+        }
+    }
+
+    private var headline: String {
+        if activity.permissionPending { return "\(activity.title) wants to run a command" }
+        if activity.needsInput { return "\(activity.title) needs you" }
+        if activity.finished { return "\(activity.title) finished" }
+        return activity.title
+    }
+    private var status: (String, Color) {
+        if activity.needsInput { return ("Waiting", Theme.red) }
+        if activity.finished { return ("Done", Theme.green) }
+        let done = activity.steps.filter { $0.state == .done }.count
+        return (activity.steps.isEmpty ? "Running" : "\(done)/\(activity.steps.count)", Theme.ink2)
+    }
+}
+
 // MARK: - Now: music
 
 struct NowMusic: View {
@@ -217,73 +314,55 @@ struct NowMusic: View {
     @ObservedObject private var tint = Tint.shared
 
     var body: some View {
-        HStack(alignment: .center, spacing: 18) {
-            Artwork(url: music.artworkURL, size: 132, radius: 16, site: music.site)
-                .matchedGeometryEffect(id: "art", in: artNS)
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-                .scaleEffect(music.playing ? 1 : 0.93)
-                .animation(.spring(response: 0.5, dampingFraction: 0.7), value: music.playing)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    if let icon = AppIcons.icon(for: music.sourceBundle) {
-                        Image(nsImage: icon).resizable().frame(width: 13, height: 13)
+        VStack(alignment: .leading, spacing: 12) {
+            // Source badge + quick links
+            HStack(spacing: 6) {
+                if let icon = AppIcons.icon(for: music.sourceBundle) {
+                    Image(nsImage: icon).resizable().frame(width: 13, height: 13)
+                }
+                Text(source).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                Spacer()
+                SourceLinks()
+            }
+            // Artwork + meta
+            HStack(spacing: 14) {
+                Artwork(url: music.artworkURL, size: 64, radius: 16, site: music.site)
+                    .matchedGeometryEffect(id: "art", in: artNS)
+                    .scaleEffect(music.playing ? 1 : 0.94)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(music.title).font(Theme.lg()).kerning(-0.3).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(music.artist).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
+                    if !detailLine.isEmpty {
+                        Text(detailLine).font(Theme.sm()).foregroundStyle(Theme.ink3).lineLimit(1)
                     }
-                    Text(music.app).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-                    Spacer()
-                    SourceLinks()
                 }
-                Text(music.title).font(.system(size: 20, weight: .bold)).lineLimit(1).padding(.top, 6)
-                Text(music.artist).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                if showDetails { details.padding(.top, 6) }
-                Spacer(minLength: 8)
-                ScrubBar()
-                HStack(spacing: 0) {
-                    control("gobackward.10", 17) { music.seek(by: -10) }
-                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
-                    Spacer()
-                    control("backward.fill", 20) { music.command("previous track") }
-                    Spacer()
-                    control(music.playing ? "pause.fill" : "play.fill", 30) { music.command("playpause") }
-                    Spacer()
-                    control("forward.fill", 20) { music.command("next track") }
-                    Spacer()
-                    control("goforward.10", 17) { music.seek(by: 10) }
-                        .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
+                Spacer(minLength: 0)
+            }
+            ScrubBar()
+            // Transport
+            HStack(spacing: 18) {
+                Spacer()
+                control("gobackward.10", 15) { music.seek(by: -10) }
+                    .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
+                control("backward.fill", 15) { music.command("previous track") }
+                Button { Haptics.tick(); music.command("playpause") } label: {
+                    Image(systemName: music.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(tint.color))
+                        .foregroundStyle(tint.onAccent)
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, 6)
+                .buttonStyle(PressableStyle())
+                control("forward.fill", 15) { music.command("next track") }
+                control("goforward.10", 15) { music.seek(by: 10) }
+                    .opacity(music.site == .netflix ? 0.3 : 1).disabled(music.site == .netflix)
+                Spacer()
             }
-        }
-        .background {
-            // Full-bleed blurred artwork wash (clipped by the island's own shape).
-            ZStack {
-                Artwork(url: music.artworkURL, size: 640, radius: 0, site: music.site)
-                    .blur(radius: 60).saturation(1.4).opacity(0.55)
-                LinearGradient(colors: [.black.opacity(0.35), .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-            }
-            .padding(-60)
-            .allowsHitTesting(false)
         }
     }
 
-    /// Album · where it's playing · length.
-    private var details: some View {
-        HStack(spacing: 6) {
-            if !music.album.isEmpty, music.album != music.artist {
-                Label(music.album, systemImage: "square.stack").lineLimit(1)
-                dot
-            }
-            Label(source, systemImage: music.isBrowser ? "globe" : "app.badge").lineLimit(1)
-            if music.duration > 0 {
-                dot
-                Label(SongProgress.time(music.duration), systemImage: "clock")
-            }
-        }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.white.opacity(0.55))
-        .labelStyle(.titleAndIcon)
-    }
-    private var dot: some View { Text("·").foregroundStyle(.white.opacity(0.35)) }
     private var source: String {
         if let b = music.browser { return "\(b.site.rawValue) · in \(b.browser.name)" }
         if let bundle = music.sourceBundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
@@ -292,11 +371,18 @@ struct NowMusic: View {
         return music.app
     }
 
+    /// "Album · 3:49"
+    private var detailLine: String {
+        var parts: [String] = []
+        if !music.album.isEmpty, music.album != music.artist { parts.append(music.album) }
+        if music.duration > 0 { parts.append(SongProgress.time(music.duration)) }
+        return parts.joined(separator: " · ")
+    }
+
     private func control(_ icon: String, _ size: CGFloat, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tick(); action() } label: {
             Image(systemName: icon).font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: size + 18, height: size + 14)
+                .frame(width: 32, height: 32)
         }
         .buttonStyle(PlainIconStyle2())
     }
@@ -328,15 +414,14 @@ struct SourceLinks: View {
                 }
             }
             if music.isBrowser || music.sourceBundle != nil {
-                link(music.isBrowser ? "Open tab ↗" : "Open ↗") { music.showSource() }
+                link(music.isBrowser ? "Open tab" : "Open") { music.showSource() }
             }
-            if music.playing { Equalizer() }
         }
     }
     private func link(_ t: String, strong: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tick(); action() } label: {
-            Text(t).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(strong ? Theme.orange : .white.opacity(0.75))
+            Text(t).font(Theme.sm(.medium))
+                .foregroundStyle(strong ? Tint.shared.color : Theme.ink2)
         }
         .buttonStyle(.plain)
     }
@@ -353,16 +438,17 @@ struct ScrubBar: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             let pos = dragging ?? min(music.livePosition, max(music.duration, 0.01))
             let frac = music.duration > 0 ? pos / music.duration : 0
-            VStack(spacing: 4) {
+            HStack(spacing: 10) {
+                Text(SongProgress.time(pos)).frame(width: 36, alignment: .leading)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.18))
+                        Capsule().fill(Theme.btnSec)
                         Capsule().fill(tint.color).frame(width: max(0, g.size.width * frac))
-                        Circle().fill(.white).frame(width: hover || dragging != nil ? 12 : 0, height: hover || dragging != nil ? 12 : 0)
+                        Circle().fill(.white)
+                            .frame(width: hover || dragging != nil ? 12 : 0, height: hover || dragging != nil ? 12 : 0)
                             .offset(x: g.size.width * frac - 6)
-                            .shadow(color: .black.opacity(0.4), radius: 3)
                     }
-                    .frame(height: hover || dragging != nil ? 6 : 4)
+                    .frame(height: 4)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -371,14 +457,10 @@ struct ScrubBar: View {
                     .onHover { h in withAnimation(.spring(response: 0.25)) { hover = h } }
                 }
                 .frame(height: 14)
-                HStack {
-                    Text(SongProgress.time(pos))
-                    Spacer()
-                    Text("-" + SongProgress.time(max(music.duration - pos, 0)))
-                }
-                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.55))
+                Text(SongProgress.time(music.duration)).frame(width: 36, alignment: .trailing)
             }
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(Theme.ink3)
         }
         .opacity(music.duration > 0 ? 1 : 0)
     }
@@ -483,29 +565,30 @@ struct ToolTileView: View {
     var compact = false
     let open: () -> Void
     @ObservedObject var config = HubConfig.shared
+    @ObservedObject private var tint = Tint.shared
 
     var body: some View {
         let t = ToolTile.make(page)
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    Circle().fill(t.color.opacity(0.2))
-                    Image(systemName: t.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.color)
+            HStack(spacing: 10) {
+                Image(systemName: t.icon).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(t.color == .white ? Theme.ink : t.color)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.title).font(Theme.md(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(t.sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
                 }
-                .frame(width: 30, height: 30)
-                Spacer(minLength: 8)
-                Text(t.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                Text(t.sub).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.06)))
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 8).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(TileStyle())
         .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 10)
-        .animation(Motion.content.delay(0.04 * Double(index)), value: appeared)   // tiles cascade in
+        .offset(y: appeared ? 0 : 8)
+        .animation(Motion.content.delay(0.035 * Double(index)), value: appeared)
         .contextMenu {
             if page != .allTools {
                 if config.pinned.contains(page) {
@@ -544,12 +627,12 @@ struct Hub: View {
                         Spacer()
                         Text("View").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
                     }
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .background(Capsule().fill(Theme.accent.opacity(0.15)))
+                    .padding(.horizontal, 12).frame(height: 26)
+                    .background(Capsule().fill(Theme.accent.opacity(0.12)))
                 }
                 .buttonStyle(PressableStyle())
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
                     ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) { go(.detail(p)) }
                 }
@@ -663,91 +746,87 @@ struct UpdatesPage: View {
 
 struct FocusPage: View {
     @ObservedObject var p = Pomodoro.shared
+    @ObservedObject private var tint = Tint.shared
     @State private var custom = false
     private let presets = [15, 25, 50]
 
     var body: some View {
-        HStack(spacing: 22) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: Theme.green, size: 136, line: 9) {
+        HStack(alignment: .center, spacing: 24) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 124, line: 6) {
                 VStack(spacing: 2) {
-                    Text(time).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(time).font(.system(size: 26, weight: .semibold, design: .monospaced))
                         .contentTransition(.numericText())
                         .animation(.spring(response: 0.35), value: time)
                     Text(p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready")
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                        .font(Theme.sm()).foregroundStyle(Theme.ink2)
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(p.isActive ? "Round \(p.round) of 4" : "Focus session").font(.system(size: 18, weight: .bold))
-                    Spacer()
-                    HStack(spacing: 4) {
-                        ForEach(1...4, id: \.self) { i in
-                            Capsule().fill(i < p.round || (i == p.round && p.isActive) ? Theme.green : Color.white.opacity(0.12))
-                                .frame(width: 22, height: 5)
-                        }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 12) {
                 if p.isActive {
-                    Text("Next: \(p.phase == .focus ? (p.round % 4 == 0 ? "\(p.longBreak) min long break" : "\(p.shortBreak) min break") : "focus \(p.focusMinutes) min")")
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                    Spacer(minLength: 4)
-                    PomodoroButtons()
+                    HStack {
+                        Text("Round \(p.round) of 4").font(Theme.md(.semibold))
+                        Spacer()
+                        rounds
+                    }
+                    Text("Next: \(p.phase == .focus ? (p.round % 4 == 0 ? "\(p.longBreak)m long break" : "\(p.shortBreak)m break") : "focus \(p.focusMinutes)m")")
+                        .font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        Button { p.running ? p.pause() : p.start() } label: {
+                            Text(p.running ? "Pause" : "Resume").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(PillButtonStyle(fill: tint.color))
+                        Button("Stop") { p.stop() }.buttonStyle(PillButtonStyle(fill: Theme.btnSec))
+                    }
                 } else {
-                    // Duration: presets + custom
-                    row("Focus min") {
+                    HStack(spacing: 6) {
                         ForEach(presets, id: \.self) { m in
-                            chip("\(m)", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m }
+                            SelectPill(title: "\(m)m", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m; Haptics.tick() }
                         }
-                        chip("Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true }
+                        SelectPill(title: "Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true; Haptics.tick() }
                         if custom || !presets.contains(p.focusMinutes) {
-                            Stepper5(value: $p.focusMinutes, range: 5...180, unit: "min")
+                            Stepper5(value: $p.focusMinutes, range: 5...180, unit: "m")
                         }
+                        Spacer(minLength: 0)
                     }
-                    row("Breaks") {
-                        Stepper5(value: $p.shortBreak, range: 1...30, step: 1, unit: "short")
-                        Stepper5(value: $p.longBreak, range: 5...60, unit: "long")
+                    Divider().overlay(Theme.hairline)
+                    HStack {
+                        Text("Break duration").font(Theme.md(.regular)).foregroundStyle(Theme.ink2)
+                        Spacer()
+                        Stepper5(value: $p.shortBreak, range: 1...30, step: 1, unit: "m")
+                        Text("long").font(Theme.sm()).foregroundStyle(Theme.ink3)
+                        Stepper5(value: $p.longBreak, range: 5...60, unit: "m")
                     }
-                    Spacer(minLength: 2)
-                    Button { Haptics.bump(); p.start(minutes: p.focusMinutes) } label: {
-                        Label("Start \(p.focusMinutes) min", systemImage: "play.fill")
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        Button { Haptics.bump(); p.start(minutes: p.focusMinutes) } label: {
+                            Text("Start").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(PillButtonStyle(fill: tint.color))
+                        .keyboardShortcut(.defaultAction)
+                        Button("Reset") { custom = false; p.focusMinutes = 25; p.shortBreak = 5; p.longBreak = 15 }
+                            .buttonStyle(PillButtonStyle(fill: Theme.btnSec))
                     }
-                    .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 34))
-                    .keyboardShortcut(.defaultAction)
                 }
             }
-            Spacer(minLength: 0)
         }
         .onAppear { custom = !presets.contains(p.focusMinutes) }
     }
 
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 6) {
-            Text(label.uppercased()).font(.system(size: 9, weight: .bold)).kerning(0.8)
-                .foregroundStyle(Theme.secondary).frame(width: 66, alignment: .leading)
-            content()
+    private var rounds: some View {
+        HStack(spacing: 4) {
+            ForEach(1...4, id: \.self) { i in
+                Capsule().fill(i < p.round || (i == p.round && p.isActive) ? tint.color : Theme.btnSec).frame(width: 18, height: 4)
+            }
         }
     }
-
-    /// Selection chip: outlined when off, filled when on (clearly different from the Start button).
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button { Haptics.tick(); withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { action() } } label: {
-            Text(title).font(.system(size: 12, weight: .semibold)).fixedSize()
-                .padding(.horizontal, 12).frame(minWidth: 40).frame(height: 28)
-                .background(Capsule().fill(selected ? Color.white.opacity(0.9) : Color.white.opacity(0.06)))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.18)))
-                .foregroundStyle(selected ? .black : .white)
-        }
-        .buttonStyle(PressableStyle())
-    }
-
     private var progress: Double {
         let total = Double((p.phase == .focus ? p.focusMinutes : (p.phase == .short ? p.shortBreak : p.longBreak)) * 60)
         return total > 0 ? 1 - p.remaining / total : 0
     }
     private var time: String {
         let r = p.isActive ? p.remaining : Double(p.focusMinutes * 60)
-        return String(format: "%d:%02d", Int(r) / 60, Int(r) % 60)
+        return String(format: "%02d:%02d", Int(r) / 60, Int(r) % 60)
     }
 }
 
@@ -759,19 +838,23 @@ struct Stepper5: View {
     var unit: String
 
     var body: some View {
-        HStack(spacing: 2) {
-            Button { change(-step) } label: { Image(systemName: "minus").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 26) }
-                .buttonStyle(PressableStyle())
-            Text("\(value) \(unit)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                .contentTransition(.numericText()).fixedSize().frame(minWidth: 52)
-            Button { change(step) } label: { Image(systemName: "plus").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 26) }
-                .buttonStyle(PressableStyle())
+        HStack(spacing: 8) {
+            btn("minus") { change(-step) }
+            Text("\(value)\(unit)").font(Theme.md(.medium)).monospacedDigit()
+                .contentTransition(.numericText()).fixedSize().frame(minWidth: 30)
+            btn("plus") { change(step) }
         }
-        .padding(.horizontal, 4).frame(height: 28)
-        .background(Capsule().fill(Color.white.opacity(0.06)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.18)))
-        .foregroundStyle(.white)
         .background(ScrollCatcher { dy in change(dy > 0 ? -step : step) })
+    }
+
+    private func btn(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.btnSec))
+                .foregroundStyle(Theme.ink)
+        }
+        .buttonStyle(PressableStyle())
     }
 
     private func change(_ d: Int) {
@@ -799,13 +882,14 @@ struct ScrollCatcher: NSViewRepresentable {
     }
 }
 
-/// Tile press: squeeze + brighten.
+/// Tile press: soft hover background + squeeze (design A: tiles have no card until hovered).
 struct TileStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(configuration.isPressed ? 0.08 : (hover ? 0.04 : 0))
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(configuration.isPressed ? 0.08 : (hover ? 0.05 : 0))))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.6), value: configuration.isPressed)
             .onHover { hover = $0 }
     }

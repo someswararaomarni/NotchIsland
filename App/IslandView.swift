@@ -4,28 +4,41 @@ import UniformTypeIdentifiers
 // MARK: - Design tokens (match the approved canvas)
 
 enum Theme {
-    static let card = Color.white.opacity(0.08)
-    static let cardHi = Color.white.opacity(0.16)
-    static let secondary = Color.white.opacity(0.55)
-    static var accent: Color { Tint.shared.color }                    // adaptive tint
+    // Design A tokens
+    static let ink = Color.white                                         // primary text
+    static let ink2 = Color(white: 0.63)                                 // #a0a0a0 secondary
+    static let ink3 = Color(white: 0.43)                                 // #6d6d6d muted
+    static let chip = Color(white: 0.11)                                 // #1c1c1c
+    static let btnSec = Color(white: 0.165)                              // #2a2a2c
+    static let surface = Color(white: 0.094)                             // #18181a
+    static let hairline = Color.white.opacity(0.08)
+    // Legacy names kept for existing views
+    static let card = Color.white.opacity(0.06)
+    static let cardHi = btnSec
+    static let secondary = ink2
+    static var accent: Color { Tint.shared.color }                       // adaptive accent
     static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
-    static let red = Color(red: 1.0, green: 0.27, blue: 0.23)
+    static let red = Color(red: 1.0, green: 0.31, blue: 0.31)            // #ff5050
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
+    // Type scale: 16 / 13 / 11
+    static func lg(_ w: Font.Weight = .semibold) -> Font { .system(size: 16, weight: w) }
+    static func md(_ w: Font.Weight = .medium) -> Font { .system(size: 13, weight: w) }
+    static func sm(_ w: Font.Weight = .regular) -> Font { .system(size: 11, weight: w) }
 }
 
 struct PillButtonStyle: ButtonStyle {
-    var fill: Color = Theme.card
+    var fill: Color = Theme.btnSec
     var fg: Color? = nil
-    var height: CGFloat = 28
+    var height: CGFloat = 32
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: height < 26 ? 11 : 12, weight: .semibold))
-            .padding(.horizontal, height < 26 ? 9 : 12).frame(height: height)
-            .background(fill.opacity(configuration.isPressed ? 0.6 : 1), in: Capsule())
+            .font(.system(size: height < 28 ? 11 : 13, weight: .semibold))
+            .padding(.horizontal, height < 28 ? 10 : 16).frame(height: height)
+            .background(fill.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .foregroundStyle(fg ?? (fill.isLight ? Color.black : Color.white))
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -48,14 +61,14 @@ struct IconCircleStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
+            .font(Theme.sm(.medium))
+            .foregroundStyle(Theme.ink)
             .padding(.horizontal, 10).frame(height: 26)
-            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.24 : 0.14)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(configuration.isPressed ? Color(white: 0.21) : Theme.btnSec))
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            .contentShape(Capsule())
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -183,8 +196,8 @@ struct IslandView: View {
             let route: Route = state.route == .now && now == nil ? .hub : state.route
             return LivingLayout.size(route: route, now: now)
         }
-        // The pill widens when an agent needs you.
-        let extra: CGFloat = live.top?.needsInput == true ? 90 : 0
+        // Room for a name + status on each side when something is active (design A pill).
+        let extra: CGFloat = isActive ? 110 : 0
         return CGSize(width: geometry.collapsedSize.width + extra, height: geometry.notchHeight)
     }
 
@@ -211,32 +224,20 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
         .background {
             ZStack {
-                Color.black
-                // Solid dark base, black under the hardware notch.
-                LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: geometry.notchHeight / max(size.height, 1)),
-                    .init(color: Color(red: 0.055, green: 0.055, blue: 0.07), location: min(1, (geometry.notchHeight + 50) / max(size.height, 1))),
-                    .init(color: Color(red: 0.07, green: 0.07, blue: 0.085), location: 1),
-                ], startPoint: .top, endPoint: .bottom)
-                .opacity(state.expanded ? 1 : 0)
-                // Adaptive tint glow.
-                RadialGradient(colors: [tint.color.opacity(0.16), .clear], center: UnitPoint(x: 0.5, y: 0.0),
-                               startRadius: 0, endRadius: 340)
-                    .opacity(state.expanded ? 1 : 0)
+                Color.black   // design A: pure black island; colour lives in the accent, not the surface
             }
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 34 : 12,
-                                          bottomTrailingRadius: state.expanded ? 34 : 12,
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 32 : 14,
+                                          bottomTrailingRadius: state.expanded ? 32 : 14,
                                           style: .continuous))
         .overlay(alignment: .bottom) {
             // Collapsed + active: a thin glowing light line along the bottom edge, centred.
             if !state.expanded && isActive {
                 Capsule()
-                    .fill(LinearGradient(colors: [.clear, tint.color, .clear], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: size.width * 0.7, height: live.top?.needsInput == true ? 2.5 : 1.5)
-                    .shadow(color: tint.color.opacity(0.9), radius: 4)
-                    .opacity(breathe ? 1 : 0.55)
+                    .fill(tint.color)
+                    .frame(width: max(0, size.width - 48), height: 2)
+                    .shadow(color: tint.color, radius: 5)
+                    .opacity(breathe ? 0.95 : 0.6)
                     .padding(.bottom, 0.5)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -274,55 +275,59 @@ struct CompactView: View {
     @ObservedObject var awake = KeepAwake.shared
     @ObservedObject var vault = VaultStore.shared
     @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject private var tint = Tint.shared
 
     var body: some View {
         let acts = live.sorted
         HStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 if let a = acts.first {
-                    ActivityGlyph(activity: a, size: 20)
-                    Text(a.needsInput ? (a.kind == .agent ? "Needs you" : String(a.title.prefix(16)))
-                                      : shortStatus(a))
-                        .foregroundStyle(a.needsInput && a.kind == .agent ? Theme.orange : a.color)
+                    ActivityGlyph(activity: a, size: 18)
+                    (Text(a.title.components(separatedBy: " ").first ?? a.title).foregroundStyle(Theme.ink)
+                     + Text(" · " + shortStatus(a)).foregroundStyle(Theme.ink3))
                         .lineLimit(1)
                 } else if music.playing {
-                    Artwork(url: music.artworkURL, size: 22, radius: 6, site: music.site)
+                    Artwork(url: music.artworkURL, size: 20, radius: 5, site: music.site)
                         .matchedGeometryEffect(id: "art", in: artNS)   // flies into the player when opening
+                    Text(music.title).foregroundStyle(Theme.ink).lineLimit(1)
                 } else if awake.isOn {
-                    Image(systemName: "cup.and.saucer.fill").foregroundStyle(Theme.orange)
+                    Image(systemName: "cup.and.saucer.fill").foregroundStyle(tint.color)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 14)
             Spacer().frame(width: notchWidth)
             HStack(spacing: 6) {
-                if acts.first?.needsInput == true {
-                    Circle().fill(Theme.red).frame(width: 7, height: 7).shadow(color: Theme.red, radius: 4)
+                if let a = acts.first, a.needsInput {
+                    Image(systemName: a.kind == .agent ? "hand.raised.fill" : "bell.fill").font(.system(size: 10, weight: .bold))
+                    Text(a.kind == .agent ? "Approve" : "Now")
                 } else if acts.count > 1 {
-                    ActivityGlyph(activity: acts[1], size: 20)
-                    if acts.count > 2 { Text("+\(acts.count - 2)").foregroundStyle(Theme.secondary) }
+                    ActivityGlyph(activity: acts[1], size: 18)
+                    if acts.count > 2 { Text("+\(acts.count - 2)").foregroundStyle(Theme.ink3) }
                 } else if music.playing {
                     Equalizer()
                 } else if vault.exists {
-                    Image(systemName: "tray.full.fill").foregroundStyle(Theme.accent)
+                    Image(systemName: "tray.full.fill")
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .foregroundStyle(tint.color)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 14)
         }
-        .padding(.horizontal, 6)
-        .font(.system(size: 11, weight: .semibold))
+        .font(Theme.sm(.medium))
     }
 
     private func shortStatus(_ a: LiveActivity) -> String {
         if a.finished { return "Done" }
         if a.id == ScreenRecorder.activityID { return String(a.subtitle.prefix(while: { $0 != " " })) }
         if a.id.hasPrefix(CalendarStore.reminderPrefix) {
-            // "In 28 min · …" → "Standup · 28m"
             let mins = a.subtitle.components(separatedBy: " ").dropFirst().first ?? ""
-            return "\(a.title.prefix(12)) · " + (a.subtitle.hasPrefix("Starting") ? "now" : "\(mins)m")
+            return a.subtitle.hasPrefix("Starting") ? "now" : "\(mins)m"
         }
+        if a.needsInput && a.kind == .agent { return "needs you" }
         if let p = a.progress { return "\(Int(p * 100))%" }
         let done = a.steps.filter { $0.state == .done }.count
-        return a.steps.isEmpty ? "Working" : "\(done)/\(a.steps.count)"
+        return a.steps.isEmpty ? "working" : "\(done)/\(a.steps.count)"
     }
 }
 
@@ -1061,47 +1066,122 @@ struct VaultTab: View {
 
 struct ControlsTab: View {
     @ObservedObject var awake = KeepAwake.shared
-    private let options: [(String, Int?)] = [("30 min", 30), ("1 hour", 60), ("Until off", nil)]
+    @ObservedObject var d = DisplayController.shared
+    @ObservedObject var updater = Updater.shared
+    @ObservedObject private var tint = Tint.shared
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-        VStack(alignment: .leading, spacing: 10) {
-            DisplaySection()
-            Divider().overlay(Color.white.opacity(0.1))
-            HStack(spacing: 12) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 18))
-                    .frame(width: 40, height: 40)
-                    .background(awake.isOn ? Theme.accent : Theme.card, in: Circle())
-                    .foregroundStyle(awake.isOn ? Tint.shared.onAccent : .white)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Keep awake").font(.system(size: 14, weight: .bold))
-                    Text(status).font(.system(size: 12)).foregroundStyle(awake.isOn ? Theme.green : Theme.secondary)
-                }
-                Spacer()
-            }
-            HStack(spacing: 6) {
-                SelectPill(title: "Off", selected: !awake.isOn) { Haptics.tick(); awake.disable() }
-                ForEach(options, id: \.0) { opt in
-                    SelectPill(title: opt.0, selected: awake.selectedMinutes == (opt.1 ?? -1)) {
-                        Haptics.tick(); awake.enable(minutes: opt.1)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 28) {
+                    // Left: per-display brightness + Extend/Mirror
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(d.screens) { scr in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(scr.name).font(Theme.md(.medium)).lineLimit(1)
+                                    if !scr.builtIn {
+                                        Text(d.mode(for: scr)).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.ink3)
+                                    }
+                                    Spacer()
+                                    Text("\(Int((d.brightness[scr.id] ?? 0) * 100))%").font(Theme.sm()).monospacedDigit().foregroundStyle(Theme.ink2)
+                                }
+                                BrightnessBar(value: Binding(get: { d.brightness[scr.id] ?? 0.5 },
+                                                             set: { d.setBrightness($0, for: scr.id) }))
+                            }
+                        }
+                        if d.screens.count > 1 {
+                            SegmentedControl(options: ["Extend", "Mirror"], selected: d.mirrored ? 1 : 0) { i in d.setMirrored(i == 1) }
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    // Right: system toggles
+                    VStack(spacing: 12) {
+                        toggleRow("Night Shift", Binding(get: { d.nightShift }, set: { d.setNightShift($0) }))
+                        toggleRow("Dark mode", Binding(get: { d.darkMode }, set: { d.setDarkMode($0) }))
+                        toggleRow("Keep awake", Binding(get: { awake.isOn },
+                                                        set: { $0 ? awake.enable(minutes: nil) : awake.disable() }))
+                    }
+                    .frame(width: 190)
                 }
+                Divider().overlay(Theme.hairline)
+                HStack {
+                    Button { updater.checkNow() } label: {
+                        Text(updater.available.map { "Updates · v\($0) available" } ?? "Updates · v\(updater.version) up to date")
+                            .font(Theme.sm(.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(updater.available == nil ? Theme.ink2 : tint.color)
+                    Spacer()
+                    LoginToggle()
+                }
+                // More settings
+                Divider().overlay(Theme.hairline)
+                HStack(spacing: 6) {
+                    Text("Keep awake for").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    ForEach([("30m", 30), ("1h", 60), ("2h", 120)], id: \.0) { o in
+                        SelectPill(title: o.0, selected: awake.selectedMinutes == o.1) { Haptics.tick(); awake.enable(minutes: o.1) }
+                    }
+                    Spacer()
+                }
+                HapticsRow()
+                ClaudeSetupRow()
+                CodexSetupRow()
             }
-            Divider().overlay(Color.white.opacity(0.1))
-            UpdatesRow()
-            LoginItemRow()
-            HapticsRow()
-            ClaudeSetupRow()
-            CodexSetupRow()
-        }
         }
     }
 
-    private var status: String {
-        guard let u = awake.until else { return "Off" }
-        if u == .distantFuture { return "On until you turn it off" }
-        return "On until \(u.formatted(date: .omitted, time: .shortened))"
+    private func toggleRow(_ title: String, _ on: Binding<Bool>) -> some View {
+        HStack {
+            Text(title).font(Theme.md(.regular))
+            Spacer()
+            GlassSwitch(isOn: Binding(get: { on.wrappedValue }, set: { on.wrappedValue = $0; Haptics.tick() }))
+        }
+    }
+}
+
+/// Segmented control (design A): chip-coloured track, selected segment lifted.
+struct SegmentedControl: View {
+    let options: [String]
+    let selected: Int
+    let pick: (Int) -> Void
+    @Namespace private var ns
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { i in
+                Button { Haptics.tick(); pick(i) } label: {
+                    Text(options[i]).font(Theme.sm(.medium))
+                        .foregroundStyle(i == selected ? Theme.ink : Theme.ink2)
+                        .frame(maxWidth: .infinity).frame(height: 24)
+                        .background {
+                            if i == selected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.btnSec)
+                                    .matchedGeometryEffect(id: "seg", in: ns)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.chip))
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selected)
+    }
+}
+
+/// Compact "Open at login" label + switch for the Controls footer.
+struct LoginToggle: View {
+    @State private var on = SMAppService.mainApp.status == .enabled
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("Open at login").font(Theme.sm()).foregroundStyle(Theme.ink2)
+            GlassSwitch(isOn: $on)
+        }
+        .onChange(of: on) { _, v in
+            do { if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+            catch { on = SMAppService.mainApp.status == .enabled }
+        }
     }
 }
 
@@ -1153,15 +1233,13 @@ struct HapticsRow: View {
 struct GlassSwitch: View {
     @Binding var isOn: Bool
     @ObservedObject private var adaptive = Tint.shared
-    private var tint: Color { adaptive.color }
     var body: some View {
-        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { isOn.toggle() } } label: {
+        Button { withAnimation(.easeOut(duration: 0.18)) { isOn.toggle() } } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule().fill(isOn ? tint : Color.black.opacity(0.45))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(isOn ? 0 : 0.2)))
-                Circle().fill(.white).padding(3).shadow(color: .black.opacity(0.3), radius: 2, y: 1)
+                Capsule().fill(isOn ? adaptive.color : Theme.btnSec)
+                Circle().fill(isOn ? Color(white: 0.03) : .white).padding(2)
             }
-            .frame(width: 46, height: 28)
+            .frame(width: 34, height: 20)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isOn ? "On" : "Off")
@@ -1173,23 +1251,23 @@ struct SelectPill: View {
     let title: String
     var icon: String? = nil
     let selected: Bool
-    var tint: Color? = nil          // nil = adaptive tint
+    var tint: Color? = nil          // nil = adaptive accent
     let action: () -> Void
     @ObservedObject private var adaptive = Tint.shared
-    private var fillColor: Color { tint ?? adaptive.color }
+    private var accent: Color { tint ?? adaptive.color }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon) }
+                if let icon { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
                 Text(title)
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(Theme.sm(.medium))
             .padding(.horizontal, 12).frame(height: 28)
-            .background(Capsule().fill(selected ? fillColor : Color.white.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(selected ? 0 : 0.1)))
-            .foregroundStyle(selected ? (fillColor.isLight ? Color.black : Color.white) : Color.white.opacity(0.85))
-            .shadow(color: selected ? fillColor.opacity(0.35) : .clear, radius: 6, y: 2)
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: selected)
+            .background(Capsule().fill(selected ? accent.opacity(0.12) : Theme.chip))
+            .overlay(Capsule().strokeBorder(selected ? accent : .clear, lineWidth: 1))
+            .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+            .animation(.easeOut(duration: 0.15), value: selected)
         }
         .buttonStyle(PressableStyle())
     }
@@ -1199,55 +1277,41 @@ struct SelectPill: View {
 
 struct NotificationsTab: View {
     @ObservedObject var store = NotificationStore.shared
-    @State private var expanded: Set<String> = []
+    @State private var collapsed: Set<String> = []
 
     var body: some View {
-        Group {
-            if store.needsAccess && store.groups.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "bell.badge").font(.system(size: 24)).foregroundStyle(Theme.accent)
-                    Text("Show all your notifications here").font(.system(size: 14, weight: .bold))
-                    Text("NotchIsland needs Full Disk Access to read Notification Center. Nothing leaves your Mac.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                    Button("Open Privacy Settings") { NotificationStore.openAccessSettings() }
-                        .buttonStyle(PillButtonStyle(fill: Theme.accent))
-                    Text("Turn on NotchIsland under Full Disk Access, then come back.")
-                        .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if store.total > 0 {
+                    Text("\(store.total)").font(Theme.sm(.bold)).foregroundStyle(Theme.red)
+                        .padding(.horizontal, 7).frame(height: 18)
+                        .background(Capsule().fill(Theme.red.opacity(0.16)))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if store.groups.isEmpty {
+                if store.needsAccess {
+                    Button { NotificationStore.openAccessSettings() } label: {
+                        Label("Allow Full Disk Access to see all apps", systemImage: "lock.fill").font(Theme.sm(.medium))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                }
+                Spacer()
+                if store.total > 0 {
+                    Button("Clear all") { Haptics.tick(); withAnimation(Motion.content) { store.clearAll() } }
+                        .buttonStyle(.plain).font(Theme.sm(.semibold)).foregroundStyle(Theme.red)
+                }
+            }
+            if store.groups.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bell.slash").font(.system(size: 22)).foregroundStyle(Theme.secondary)
-                    Text("No notifications").font(.system(size: 13, weight: .semibold))
+                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(Theme.ink3)
+                    Text("No notifications").font(Theme.md()).foregroundStyle(Theme.ink2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 6) {
-                    if store.needsAccess {
-                        HStack(spacing: 6) {
-                            Image(systemName: "lock.fill").font(.system(size: 10))
-                            Text("Only notifications from your own apps. Allow Full Disk Access to see all of them.")
-                                .font(.system(size: 10)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Button("Allow") { NotificationStore.openAccessSettings() }
-                                .buttonStyle(SecondaryButtonStyle())
-                        }
-                        .foregroundStyle(Theme.orange)
-                    }
-                    HStack {
-                        Text("\(store.total) notifications · \(store.groups.count) apps")
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.secondary)
-                        Spacer()
-                        Button("Clear all") { Haptics.tick(); withAnimation(Motion.content) { store.clearAll() } }
-                            .buttonStyle(SecondaryButtonStyle())
-                    }
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 6) {
-                            ForEach(store.groups) { g in
-                                NotificationGroupView(group: g, isOpen: expanded.contains(g.id)) {
-                                    withAnimation(Motion.content) {
-                                        if expanded.contains(g.id) { expanded.remove(g.id) } else { expanded.insert(g.id) }
-                                    }
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(store.groups) { g in
+                            NotificationGroupView(group: g, isOpen: !collapsed.contains(g.id)) {
+                                withAnimation(Motion.content) {
+                                    if collapsed.contains(g.id) { collapsed.remove(g.id) } else { collapsed.insert(g.id) }
                                 }
                             }
                         }
@@ -1258,6 +1322,7 @@ struct NotificationsTab: View {
     }
 }
 
+/// An app section: "WhatsApp · 3" header, then one row per chat.
 struct NotificationGroupView: View {
     let group: NotificationGroup
     let isOpen: Bool
@@ -1265,58 +1330,30 @@ struct NotificationGroupView: View {
     @ObservedObject var store = NotificationStore.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // Header: app icon, name, count, time, clear
-            HStack(spacing: 8) {
-                appIcon.frame(width: 22, height: 22)
-                Text(group.appName).font(.system(size: 12, weight: .bold))
-                Text("\(group.items.count)").font(.system(size: 10, weight: .bold))
-                    .padding(.horizontal, 6).frame(height: 16)
-                    .background(Color.white.opacity(0.12), in: Capsule())
-                Spacer()
-                Text(group.latest, style: .relative).font(.system(size: 10)).foregroundStyle(Theme.secondary)
-                Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(group) } } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable().frame(width: 14, height: 14) }
+                    Text("\(group.appName) · \(group.items.count)").font(Theme.sm(.semibold)).foregroundStyle(Theme.ink2)
+                    Spacer()
+                    Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(group) } } label: {
+                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.ink3).help("Clear \(group.appName)")
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.ink3)
+                        .rotationEffect(.degrees(isOpen ? 0 : -90))
                 }
-                .buttonStyle(IconCircleStyle(size: 20))
-                .help("Clear \(group.appName)")
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: toggle)
-
-            // Collapsed: latest one. Expanded: per-chat sub-groups when the app has several conversations.
-            if isOpen && chats.count > 1 {
+            .buttonStyle(.plain)
+            if isOpen {
                 ForEach(chats, id: \.key) { chat in
                     ChatGroupView(key: chat.key, items: chat.items, group: group)
                 }
-            } else {
-                ForEach(isOpen ? group.items : Array(group.items.prefix(1))) { n in
-                    row(n)
-                }
-            }
-            if !isOpen && group.items.count > 1 {
-                Button(action: toggle) {
-                    Text("+ \(group.items.count - 1) more").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, 30)
             }
         }
-        .padding(10)
-        .background(
-            ZStack {
-                if !isOpen && group.items.count > 1 {   // stacked cards hint
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.03))
-                        .offset(y: 4).padding(.horizontal, 8)
-                }
-                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
-            }
-        )
     }
 
-    /// Conversations in this app, newest first.
     private var chats: [(key: String, items: [NotificationItem])] {
         var order: [String] = []
         var map: [String: [NotificationItem]] = [:]
@@ -1326,43 +1363,9 @@ struct NotificationGroupView: View {
         }
         return order.map { ($0, map[$0]!) }
     }
-
-    private var appIcon: some View {
-        Group {
-            if let icon = AppIcons.icon(for: group.bundle) {
-                Image(nsImage: icon).resizable()
-            } else {
-                Image(systemName: "app.badge").resizable().scaledToFit().foregroundStyle(Theme.accent)
-            }
-        }
-    }
-
-    private func row(_ n: NotificationItem) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                if !n.title.isEmpty { Text(n.title).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
-                if !n.subtitle.isEmpty { Text(n.subtitle).font(.system(size: 11, weight: .medium)).lineLimit(1) }
-                if !n.body.isEmpty {
-                    Text(n.body).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(isOpen ? 3 : 2)
-                }
-            }
-            Spacer(minLength: 4)
-            if isOpen {
-                Text(n.date, style: .time).font(.system(size: 9)).foregroundStyle(Theme.secondary)
-            }
-        }
-        .padding(.leading, 30)
-        .contentShape(Rectangle())
-        .onTapGesture { store.open(n) }
-        .contextMenu {
-            Button("Open \(group.appName)") { store.open(n) }
-            Button("Dismiss") { store.dismiss(n) }
-        }
-    }
 }
 
-
-/// One conversation (person or group chat) inside an app's notifications; expand to see every message.
+/// One chat row: avatar, name, latest message, time; tap to see every message.
 struct ChatGroupView: View {
     let key: String
     let items: [NotificationItem]
@@ -1371,53 +1374,65 @@ struct ChatGroupView: View {
     @ObservedObject var store = NotificationStore.shared
 
     private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
-    private var isGroupChat: Bool { items.contains { !$0.subtitle.isEmpty } || items.contains { $0.body.contains(": ") } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 6) {
             Button { withAnimation(Motion.content) { open.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: isGroupChat ? "person.3.fill" : "person.fill")
-                        .font(.system(size: 9)).foregroundStyle(Theme.secondary).frame(width: 14)
-                    Text(name).font(.system(size: 11, weight: .bold)).lineLimit(1)
-                    if items.count > 1 {
-                        Text("\(items.count)").font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 5).frame(height: 14)
-                            .background(Theme.accent.opacity(0.3), in: Capsule())
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(avatarColor.opacity(0.25))
+                        Text(String(name.prefix(1)).uppercased()).font(Theme.sm(.bold)).foregroundStyle(avatarColor)
                     }
-                    Spacer(minLength: 4)
-                    Text(items.first?.date ?? Date(), style: .time).font(.system(size: 9)).foregroundStyle(Theme.secondary)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                        .rotationEffect(.degrees(open ? 180 : 0)).foregroundStyle(Theme.secondary)
-                    Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
-                        Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
+                    .frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(name).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                            if items.count > 1 {
+                                Text("\(items.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.ink2)
+                                    .padding(.horizontal, 5).frame(height: 14).background(Capsule().fill(Theme.btnSec))
+                            }
+                        }
+                        Text(open ? (items.first?.subtitle.isEmpty == false ? items.first!.subtitle : "") : (items.first?.body ?? ""))
+                            .font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
                     }
-                    .buttonStyle(IconCircleStyle(size: 16))
+                    Spacer(minLength: 6)
+                    Text(relative(items.first?.date ?? Date())).font(Theme.sm()).foregroundStyle(Theme.ink3)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            ForEach(open ? items : Array(items.prefix(1))) { n in
-                VStack(alignment: .leading, spacing: 1) {
-                    if !n.subtitle.isEmpty { Text(n.subtitle).font(.system(size: 10, weight: .semibold)).lineLimit(1) }
-                    Text(n.body).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(open ? 3 : 1)
-                }
-                .padding(.leading, 20)
-                .contentShape(Rectangle())
-                .onTapGesture { store.open(n) }
+            .contextMenu {
+                Button("Open \(group.appName)") { if let n = items.first { store.open(n) } }
+                Button("Clear this chat") { store.clear(chat: key, in: group) }
             }
-            if !open && items.count > 1 {
-                Text("+ \(items.count - 1) more").font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.accent).padding(.leading, 20)
+            if open {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(items) { n in
+                        HStack(alignment: .top) {
+                            Text(n.body).font(Theme.sm()).foregroundStyle(Theme.ink).lineLimit(3)
+                            Spacer(minLength: 6)
+                            Text(n.date, style: .time).font(.system(size: 10)).foregroundStyle(Theme.ink3)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { store.open(n) }
+                    }
+                }
+                .padding(.leading, 34)
             }
         }
-        .padding(.vertical, 5).padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.04)))
-        .padding(.leading, 24)
+    }
+
+    private var avatarColor: Color {
+        let palette: [Color] = [.orange, .pink, .purple, .blue, .teal, .green, .yellow]
+        return palette[abs(name.hashValue) % palette.count]
+    }
+    private func relative(_ d: Date) -> String {
+        let m = Int(Date().timeIntervalSince(d) / 60)
+        if m < 1 { return "now" }; if m < 60 { return "\(m)m" }
+        let h = m / 60; if h < 24 { return "\(h)h" }
+        return "\(h / 24)d"
     }
 }
-
 
 import ServiceManagement
 
