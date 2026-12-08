@@ -575,20 +575,25 @@ struct ScrubBar: View {
     @State private var hover = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !music.playing)) { ctx in
             let pos = dragging ?? min(music.livePosition, max(music.duration, 0.01))
             let frac = music.duration > 0 ? pos / music.duration : 0
+            let phase = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 10) {
                 Text(SongProgress.time(pos)).frame(width: 36, alignment: .leading)
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        Capsule().fill(tint.color).frame(width: max(0, g.size.width * frac))
+                        Capsule().fill(Color.white.opacity(0.18)).frame(height: 4)
+                        // Played part: a gently moving wave while music plays (flat when paused or dragging).
+                        WavyLine(phase: phase * 5, amplitude: music.playing && dragging == nil ? 2.6 : 0)
+                            .stroke(tint.color, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                            .frame(width: max(0, g.size.width * frac), height: 12)
+                            .animation(.easeInOut(duration: 0.35), value: music.playing)
                         Circle().fill(.white)
                             .frame(width: hover || dragging != nil ? 12 : 0, height: hover || dragging != nil ? 12 : 0)
                             .offset(x: g.size.width * frac - 6)
                     }
-                    .frame(height: 4)
+                    .frame(height: 12)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -604,6 +609,26 @@ struct ScrubBar: View {
             .shadow(color: .black.opacity(0.6), radius: 2, y: 1)   // stays readable over bright album colours
         }
         .opacity(music.duration > 0 ? 1 : 0)
+    }
+}
+
+/// A horizontal sine wave across the shape's width (Android-style progress line).
+struct WavyLine: Shape {
+    var phase: Double
+    var amplitude: CGFloat
+    var animatableData: CGFloat { get { amplitude } set { amplitude = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let mid = r.midY, wavelength: CGFloat = 16
+        guard r.width > 0 else { return p }
+        p.move(to: CGPoint(x: 0, y: mid))
+        var x: CGFloat = 0
+        while x <= r.width {
+            let y = mid + sin(Double(x / wavelength) * .pi * 2 - phase) * Double(amplitude)
+            p.addLine(to: CGPoint(x: x, y: CGFloat(y)))
+            x += 1.5
+        }
+        return p
     }
 }
 

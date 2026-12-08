@@ -313,7 +313,14 @@ struct BigLyrics: View {
     @ViewBuilder private func lineView(index n: Int, offset: Int, t: Double) -> some View {
         let ok = lyrics.lines.indices.contains(n)
         let text = ok ? lyrics.lines[n].text : (offset == 0 ? "♪" : " ")
-        if offset == 0 {
+        if offset == 0, text == "♪" || text.trimmingCharacters(in: .whitespaces).isEmpty {
+            // Instrumental break: a moving wave and three dots that fill as the next line gets close.
+            let start = ok ? lyrics.lines[n].time : t
+            let next = lyrics.lines.indices.contains(n + 1) ? lyrics.lines[n + 1].time : start + 6
+            InstrumentalBreak(progress: max(0, min(1, (t - start) / max(next - start, 0.1))))
+                .id(n)
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        } else if offset == 0 {
             // Karaoke fill from the line's start to the next line's start.
             let start = ok ? lyrics.lines[n].time : t
             let end = lyrics.lines.indices.contains(n + 1) ? lyrics.lines[n + 1].time : start + 4
@@ -342,6 +349,40 @@ struct BigLyrics: View {
                 .lineLimit(1).blur(radius: abs(offset) == 2 ? 0.6 : 0)
                 .id(n)
                 .transition(.opacity)
+        }
+    }
+}
+
+
+/// Shown between sung lines: live bars (or a soft wave) and three dots counting down to the next line.
+struct InstrumentalBreak: View {
+    var progress: Double
+    @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var audio = AudioLevels.shared
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            VStack(spacing: 8) {
+                HStack(alignment: .center, spacing: 3) {
+                    ForEach(0..<14, id: \.self) { i in
+                        let live = audio.active ? CGFloat(audio.bands[i % 5]) : 0
+                        let wave = CGFloat((sin(t * 4 + Double(i) * 0.55) + 1) / 2)
+                        Capsule()
+                            .fill(LinearGradient(colors: [tint.color, tint.color.opacity(0.45)], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 4, height: 5 + 22 * (audio.active ? max(live, wave * 0.25) : wave))
+                    }
+                }
+                .frame(height: 28)
+                HStack(spacing: 7) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let fill = max(0, min(1, progress * 3 - Double(i)))
+                        Circle().fill(Theme.ink.opacity(0.25))
+                            .overlay(Circle().fill(Theme.ink).scaleEffect(fill))
+                            .frame(width: 7, height: 7)
+                            .scaleEffect(1 + 0.15 * CGFloat(sin(t * 3 + Double(i))))
+                    }
+                }
+            }
         }
     }
 }
