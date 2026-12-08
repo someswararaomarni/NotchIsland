@@ -44,9 +44,10 @@ if [ ! -x "$SIGN" ]; then
 fi
 ED=$("$SIGN" "$ZIP")             # → sparkle:edSignature="…" length="…"
 BUILD_NUM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" dist/NotchIsland.app/Contents/Info.plist)
-python3 - "$VERSION" "$BUILD_NUM" "$GH_USER" "$ED" <<'PY'
+NOTES_HTML="${NOTES_HTML:-<ul><li>Improvements and fixes.</li></ul>}"   # set NOTES_HTML for real notes
+python3 - "$VERSION" "$BUILD_NUM" "$GH_USER" "$ED" "$NOTES_HTML" <<'PY'
 import sys, os, datetime
-v, build, user, ed = sys.argv[1:]
+v, build, user, ed, notes = sys.argv[1:]
 url = f"https://github.com/{user}/NotchIsland/releases/download/v{v}/NotchIsland-{v}.zip"
 item = f"""    <item>
       <title>NotchIsland {v}</title>
@@ -54,7 +55,7 @@ item = f"""    <item>
       <sparkle:version>{build}</sparkle:version>
       <sparkle:shortVersionString>{v}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/{user}/NotchIsland/releases/tag/v{v}</sparkle:releaseNotesLink>
+      <description><![CDATA[<h3>NotchIsland {v}</h3>{notes}<p>Your settings and permissions stay as they are.</p>]]></description>
       <enclosure url="{url}" type="application/octet-stream" {ed} />
     </item>
 """

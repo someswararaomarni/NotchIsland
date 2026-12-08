@@ -327,6 +327,10 @@ final class LocalServer {
         if let app = comps?.queryItems?.first(where: { $0.name == "app" })?.value, !app.isEmpty {
             json["_app"] = app
         }
+        if path == "/debug/update-check", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+            DispatchQueue.main.async { Updater.shared.checkInBackground() }
+            return false
+        }
         if path == "/debug/seek", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
             DispatchQueue.main.async { MusicController.shared.seek(by: 10) }
             return false

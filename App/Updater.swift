@@ -59,6 +59,9 @@ final class Updater: NSObject, ObservableObject, SPUStandardUserDriverDelegate, 
         DispatchQueue.main.async { self.available = nil }
     }
 
+    /// Same as the daily scheduled check (results go to the island).
+    func checkInBackground() { controller.updater.checkForUpdatesInBackground() }
+
     func later() {
         ActivityCenter.shared.remove(Self.activityID)
     }
