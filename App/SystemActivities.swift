@@ -101,8 +101,14 @@ final class PowerWatcher {
         defer { wasOnAC = onAC }
 
         if let was = wasOnAC, !was, onAC {
-            var a = LiveActivity(id: "power", kind: .custom, title: charging ? "Charging" : "Connected to power",
-                                 subtitle: "\(percent)%", icon: "bolt.fill", color: Theme.green)
+            let b = BatteryInfo.read()
+            var sub = "\(percent)%"
+            if let w = b.adapterWatts { sub += " · \(w) W charger" }
+            if let t = b.timeLine, b.charging { sub += " · " + t.lowercased() }
+            var a = LiveActivity(id: "power", kind: .custom,
+                                 title: b.slowCharger && b.adapterWatts != nil ? "Slow charger" : (charging ? "Charging" : "Connected to power"),
+                                 subtitle: sub, icon: b.slowCharger && b.adapterWatts != nil ? "tortoise.fill" : "bolt.fill",
+                                 color: b.slowCharger && b.adapterWatts != nil ? Theme.orange : Theme.green)
             a.progress = Double(percent) / 100
             SystemActivities.flash(a, seconds: 5)
             Haptics.tick()

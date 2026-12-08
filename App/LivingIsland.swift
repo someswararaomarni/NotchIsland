@@ -30,6 +30,7 @@ enum LivingLayout {
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
         case .detail(.music): return CGSize(width: 680, height: 210)
         case .detail(.focus): return CGSize(width: 680, height: 226)
+        case .detail(.system): return CGSize(width: 680, height: 250)
         case .detail(.calendar): return CGSize(width: 680, height: 296)
         case .detail(.clipboard): return CGSize(width: 680, height: 262)
         case .detail(.notifications): return CGSize(width: 680, height: 290)
@@ -181,22 +182,6 @@ struct TopBar: View {
             Spacer().frame(width: notchWidth + 12)
 
             HStack(spacing: 6) {
-                if route == .hub {
-                    Button { withAnimation(Motion.morph) { state.route = .detail(.allTools) }; Haptics.tick() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "square.grid.3x3.fill").font(.system(size: 10, weight: .semibold))
-                            Text("All tools").font(.system(size: 11, weight: .semibold))
-                            if !HubConfig.shared.unpinned.isEmpty {
-                                Text("+\(HubConfig.shared.unpinned.count)").font(.system(size: 9, weight: .bold))
-                                    .padding(.horizontal, 4).frame(height: 14).background(Capsule().fill(.white.opacity(0.15)))
-                            }
-                        }
-                        .padding(.horizontal, 10).frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.btnSec))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .foregroundStyle(.white.opacity(0.85))
-                }
                 if route != .hub {
                     Button { withAnimation(Motion.morph) { state.route = .hub }; Haptics.tick() } label: {
                         Image(systemName: "square.grid.2x2.fill").font(.system(size: 12, weight: .semibold))
@@ -545,8 +530,8 @@ final class HubConfig: ObservableObject {
     }
 
     var unpinned: [Page] { Page.tools.filter { !pinned.contains($0) } }
-    /// Tiles shown: the pinned ones (never displaced by new tools). "All tools" lives in the top bar.
-    var visible: [Page] { Array(pinned.prefix(Self.maxTiles)) }
+    /// Every tool, scrollable: your order first, then any tool you haven't arranged yet.
+    var visible: [Page] { pinned + unpinned }
 
     func pin(_ p: Page) { guard !pinned.contains(p) else { return }; pinned.append(p); save() }
     func unpin(_ p: Page) { pinned.removeAll { $0 == p }; save() }
@@ -605,6 +590,11 @@ struct ToolTile {
             let u = Updater.shared
             return ToolTile(icon: "arrow.down.circle.fill", color: Theme.accent, title: "Updates",
                             sub: u.available.map { "\($0) available" } ?? "Version \(u.version)")
+        case .system:
+            let m = SystemMonitor.shared
+            let b = m.battery
+            return ToolTile(icon: "cpu", color: Color(red: 0.35, green: 0.78, blue: 0.98), title: "System",
+                            sub: "CPU \(Int(m.cpu * 100))% · \(Fmt.bytes(m.memUsed))" + (b.present ? " · \(b.percent)%" : ""))
         case .shortcuts:
             let sc = ShortcutsStore.shared
             return ToolTile(icon: "bolt.fill", color: Color(red: 0.98, green: 0.45, blue: 0.6), title: "Shortcuts",
@@ -706,12 +696,11 @@ struct ToolTileView: View {
         .contextMenu {
             if page != .allTools {
                 if config.pinned.contains(page) {
-                    Button("Unpin from Hub") { withAnimation(Motion.content) { config.unpin(page) } }
                     Button("Move left") { withAnimation(Motion.content) { config.move(page, by: -1) } }
                     Button("Move right") { withAnimation(Motion.content) { config.move(page, by: 1) } }
+                    Button("Move to the end") { withAnimation(Motion.content) { config.unpin(page) } }
                 } else {
-                    Button("Pin to Hub") { withAnimation(Motion.content) { config.pin(page) } }
-                        .disabled(config.pinned.count >= HubConfig.maxTiles)
+                    Button("Move to the front") { withAnimation(Motion.content) { config.pin(page) } }
                 }
             }
         }
@@ -746,6 +735,7 @@ struct Hub: View {
                 }
                 .buttonStyle(PressableStyle())
             }
+            ScrollView(.vertical, showsIndicators: false) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
                     ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) {
@@ -754,8 +744,12 @@ struct Hub: View {
                     }
                 }
             }
+            .padding(.bottom, 2)
+            }
+            .scrollClipDisabled(false)
         }
-        .onAppear { appeared = true }
+        .onAppear { appeared = true; SystemMonitor.shared.watch() }
+        .onDisappear { SystemMonitor.shared.unwatch() }
     }
 }
 
@@ -1109,6 +1103,7 @@ struct DetailPage: View {
             case .focus: FocusPage()
             case .updates: UpdatesPage()
             case .shortcuts: ShortcutsPage()
+            case .system: SystemPage()
             case .allTools: EmptyView()   // handled by LivingExpanded
             case .activity: EmptyView()
             }
