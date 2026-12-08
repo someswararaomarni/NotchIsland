@@ -410,11 +410,27 @@ final class LocalServer {
                     conn.send(content: resp, completion: .contentProcessed { _ in conn.cancel() })
                 }
                 if !self.route(req.method, req.path, req.body, reply: reply) { reply(Data("ok".utf8)) }
+                else if req.path.hasPrefix("/hook/claude-permission") {
+                    // Held approval: if Claude hangs up (you answered in the terminal), close the island's card right away.
+                    let session = ((try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any])?["session_id"] as? String ?? "claude"
+                    Self.watchHangUp(conn) {
+                        guard !sent else { return }
+                        sent = true
+                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere("claude-" + session) }
+                    }
+                }
             } else if done || error != nil || buf.count > (1 << 20) {
                 conn.cancel()
             } else {
                 self.receive(conn, buffer: buf)
             }
+        }
+    }
+
+    /// Calls `closed` once the other side closes the connection.
+    private static func watchHangUp(_ conn: NWConnection, closed: @escaping () -> Void) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1024) { _, _, done, error in
+            if done || error != nil { closed() } else { watchHangUp(conn, closed: closed) }
         }
     }
 
