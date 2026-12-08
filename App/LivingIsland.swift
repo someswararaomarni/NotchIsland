@@ -148,13 +148,30 @@ struct TopBar: View {
             Spacer().frame(width: notchWidth + 12)
 
             HStack(spacing: 6) {
+                if route == .hub {
+                    Button { withAnimation(Motion.morph) { state.route = .detail(.allTools) }; Haptics.tick() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.grid.3x3.fill").font(.system(size: 10, weight: .semibold))
+                            Text("All tools").font(.system(size: 11, weight: .semibold))
+                            if !HubConfig.shared.unpinned.isEmpty {
+                                Text("+\(HubConfig.shared.unpinned.count)").font(.system(size: 9, weight: .bold))
+                                    .padding(.horizontal, 4).frame(height: 14).background(Capsule().fill(.white.opacity(0.15)))
+                            }
+                        }
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Capsule().fill(.white.opacity(0.08)))
+                    }
+                    .buttonStyle(PressableStyle())
+                    .foregroundStyle(.white.opacity(0.85))
+                }
                 if route != .hub {
                     Button { withAnimation(Motion.morph) { state.route = .hub }; Haptics.tick() } label: {
                         Image(systemName: "square.grid.2x2.fill").font(.system(size: 12, weight: .semibold))
                     }
                     .buttonStyle(PlainIconStyle())
-                    .help("All tools")
-                } else if hasNow {
+                    .help("Hub")
+                }
+                if route == .hub && hasNow {
                     Button { withAnimation(Motion.morph) { state.route = .now }; Haptics.tick() } label: {
                         Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 12, weight: .semibold))
                     }
@@ -391,11 +408,8 @@ final class HubConfig: ObservableObject {
     }
 
     var unpinned: [Page] { Page.tools.filter { !pinned.contains($0) } }
-    /// Tiles shown: pinned ones; if anything is unpinned, the last slot is "All tools".
-    var visible: [Page] {
-        let room = unpinned.isEmpty ? Self.maxTiles : Self.maxTiles - 1
-        return Array(pinned.prefix(room)) + (unpinned.isEmpty ? [] : [.allTools])
-    }
+    /// Tiles shown: the pinned ones (never displaced by new tools). "All tools" lives in the top bar.
+    var visible: [Page] { Array(pinned.prefix(Self.maxTiles)) }
 
     func pin(_ p: Page) { guard !pinned.contains(p) else { return }; pinned.append(p); save() }
     func unpin(_ p: Page) { pinned.removeAll { $0 == p }; save() }
@@ -449,6 +463,10 @@ struct ToolTile {
             let b = display.screens.first(where: \.builtIn).map { Int((display.brightness[$0.id] ?? 0) * 100) }
             return ToolTile(icon: "sun.max.fill", color: Color(red: 1, green: 0.84, blue: 0.04), title: "Controls",
                             sub: b.map { "Brightness \($0)%" } ?? "Display · Keep awake")
+        case .updates:
+            let u = Updater.shared
+            return ToolTile(icon: "arrow.down.circle.fill", color: Theme.accent, title: "Updates",
+                            sub: u.available.map { "\($0) available" } ?? "Version \(u.version)")
         case .allTools:
             return ToolTile(icon: "square.grid.3x3.fill", color: .white, title: "All tools",
                             sub: "\(HubConfig.shared.unpinned.count) more")
@@ -514,10 +532,27 @@ struct Hub: View {
     @ObservedObject var display = DisplayController.shared
     @State private var appeared = false
 
+    @ObservedObject var updater = Updater.shared
+
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-            ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
-                ToolTileView(page: p, index: i, appeared: appeared) { go(.detail(p)) }
+        VStack(spacing: 8) {
+            if let v = updater.available {
+                Button { go(.detail(.updates)) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.accent)
+                        Text("NotchIsland \(v) is available").font(.system(size: 12, weight: .semibold))
+                        Spacer()
+                        Text("View").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent)
+                    }
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(Capsule().fill(Theme.accent.opacity(0.15)))
+                }
+                .buttonStyle(PressableStyle())
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
+                    ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) { go(.detail(p)) }
+                }
             }
         }
         .onAppear { appeared = true }
@@ -558,6 +593,69 @@ struct AllToolsPage: View {
             }
         }
         .onAppear { appeared = true }
+    }
+}
+
+// MARK: - Updates
+
+struct UpdatesPage: View {
+    @ObservedObject var u = Updater.shared
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 22) {
+            ZStack {
+                Circle().fill(Theme.accent.opacity(0.15))
+                if u.checking {
+                    ProgressView().controlSize(.large)
+                } else {
+                    Image(systemName: u.available != nil ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 44)).foregroundStyle(u.available != nil ? Theme.accent : Theme.green)
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .frame(width: 110, height: 110)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(headline).font(.system(size: 18, weight: .bold))
+                Text("You have NotchIsland \(u.version)" + (u.lastChecked.map { " · checked \($0.formatted(.relative(presentation: .named)))" } ?? ""))
+                    .font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                if let notes = u.notes, u.available != nil {
+                    ScrollView(showsIndicators: false) {
+                        Text(notes).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 64)
+                } else if let r = u.lastResult {
+                    Text(r).font(.system(size: 12)).foregroundStyle(r.hasPrefix("Couldn") ? Theme.orange : Theme.green)
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 8) {
+                    if u.available != nil {
+                        Button { u.checkNow() } label: { Label("Update now", systemImage: "arrow.down.circle.fill") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.accent, height: 32))
+                        Link(destination: URL(string: "https://github.com/someswararaomarni/NotchIsland/releases/latest")!) {
+                            Text("Release notes ↗").font(.system(size: 11, weight: .semibold))
+                        }
+                    } else {
+                        Button { u.checkSilently() } label: { Label("Check now", systemImage: "arrow.clockwise") }
+                            .buttonStyle(PillButtonStyle(fill: Theme.cardHi, height: 32))
+                            .disabled(u.checking)
+                    }
+                    Spacer()
+                    Text("Check automatically").font(.system(size: 11)).foregroundStyle(Theme.secondary)
+                    GlassSwitch(isOn: $u.autoCheck)
+                }
+                Text("Updates keep your settings, data and permissions.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.secondary)
+            }
+        }
+        .onAppear { u.checkSilently() }
+    }
+
+    private var headline: String {
+        if u.checking { return "Checking for updates…" }
+        if let v = u.available { return "NotchIsland \(v) is available" }
+        return "NotchIsland is up to date"
     }
 }
 
@@ -728,6 +826,7 @@ struct DetailPage: View {
             case .clipboard: ClipboardTab()
             case .controls: ControlsTab()
             case .focus: FocusPage()
+            case .updates: UpdatesPage()
             case .allTools: EmptyView()   // handled by LivingExpanded
             case .activity: EmptyView()
             }

@@ -10,6 +10,10 @@ final class Updater: NSObject, ObservableObject, SPUStandardUserDriverDelegate, 
 
     private var controller: SPUStandardUpdaterController!
     @Published private(set) var available: String?      // version waiting to be installed
+    @Published private(set) var checking = false
+    @Published private(set) var lastChecked: Date?
+    @Published private(set) var notes: String?          // plain-text summary of what's new
+    @Published private(set) var lastResult: String?     // "Up to date" / error
     @Published var autoCheck: Bool = true {
         didSet { controller?.updater.automaticallyChecksForUpdates = autoCheck }
     }
@@ -20,6 +24,55 @@ final class Updater: NSObject, ObservableObject, SPUStandardUserDriverDelegate, 
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
         autoCheck = controller.updater.automaticallyChecksForUpdates
+        lastChecked = controller.updater.lastUpdateCheckDate
+        // A quiet check soon after launch, so the Hub banner / Updates tile know about new versions.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            if self?.autoCheck == true { self?.checkSilently() }
+        }
+    }
+
+    /// Checks inside the island (no window). Results arrive via the delegate methods below.
+    private var lastSilent = Date.distantPast
+    func checkSilently() {
+        guard !checking, Date().timeIntervalSince(lastSilent) > 60 else { return }
+        lastSilent = Date()
+        checking = true
+        lastResult = nil
+        controller.updater.checkForUpdateInformation()
+    }
+
+    // MARK: SPUUpdaterDelegate (results of silent and scheduled checks)
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        DispatchQueue.main.async {
+            self.checking = false
+            self.lastChecked = Date()
+            self.available = item.displayVersionString
+            self.notes = item.itemDescription.map(Self.plainText)
+        }
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        DispatchQueue.main.async {
+            self.checking = false
+            self.lastChecked = Date()
+            self.available = nil
+            self.lastResult = "You're up to date"
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        DispatchQueue.main.async {
+            self.checking = false
+            if (error as NSError).code != 1001 /* no update */ { self.lastResult = "Couldn't check: \(error.localizedDescription)" }
+        }
+    }
+
+    private static func plainText(_ html: String) -> String {
+        html.replacingOccurrences(of: "<li>", with: "• ")
+            .replacingOccurrences(of: "</li>", with: "\n")
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Opens Sparkle's window: release notes, download, install and relaunch.

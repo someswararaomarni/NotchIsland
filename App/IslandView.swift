@@ -380,9 +380,9 @@ struct Equalizer: View {
 // MARK: - Expanded: chip row + horizontally paged cards
 
 enum Page: Hashable {
-    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, allTools
+    case activity(String), music, notifications, calendar, screenshots, vault, clipboard, focus, controls, updates, allTools
     /// Every tool, in default order. New tools are added here (they appear in "All tools"; users pin what they want).
-    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls]
+    static let tools: [Page] = [.music, .notifications, .calendar, .screenshots, .vault, .clipboard, .focus, .controls, .updates]
     var icon: String {
         switch self {
         case .music: return "music.note"
@@ -393,6 +393,7 @@ enum Page: Hashable {
         case .calendar: return "calendar"
         case .clipboard: return "doc.on.clipboard"
         case .focus: return "timer"
+        case .updates: return "arrow.down.circle"
         case .allTools: return "square.grid.3x3.fill"
         case .activity: return "sparkle"
         }
@@ -407,6 +408,7 @@ enum Page: Hashable {
         case .calendar: return "Calendar"
         case .clipboard: return "Clipboard & Note"
         case .focus: return "Focus"
+        case .updates: return "Updates"
         case .allTools: return "All tools"
         case .activity(let id): return id
         }
