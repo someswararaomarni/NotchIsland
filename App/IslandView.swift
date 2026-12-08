@@ -184,6 +184,7 @@ struct IslandView: View {
     private var isActive: Bool { music.playing || Pomodoro.shared.isActive || live.top != nil }
     @ObservedObject private var appearance = Appearance.shared
     @ObservedObject private var controlsNav = ControlsNav.shared
+    @ObservedObject private var companionState = Companion.shared
     @AppStorage("captureKind") private var captureRecordMode = false   // so the island resizes for the recording options
 
     var body: some View {
@@ -206,7 +207,7 @@ struct IslandView: View {
             return LivingLayout.size(route: route, now: now)
         }
         // Room for a name + status on each side when something is active (design A pill).
-        let extra: CGFloat = isActive ? 110 : 0
+        let extra: CGFloat = (isActive ? 110 : 0) + (Companion.shared.enabled ? (isActive ? 26 : 60) : 0)
         return CGSize(width: geometry.collapsedSize.width + extra, height: geometry.notchHeight)
     }
 
@@ -308,6 +309,7 @@ struct CompactView: View {
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject private var tint = Tint.shared
     @ObservedObject private var pomo = Pomodoro.shared
+    @ObservedObject private var companion = Companion.shared
 
     var body: some View {
         let acts = live.sorted
@@ -346,6 +348,7 @@ struct CompactView: View {
                 } else if vault.exists {
                     Image(systemName: "tray.full.fill")
                 }
+                if companion.enabled { CompanionView(size: 18) }
             }
             .foregroundStyle(tint.color)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1229,6 +1232,7 @@ struct ControlsTab: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
                     AppearanceRow()
+                    CompanionRow()
                     Divider().overlay(Theme.hairline)
                     HapticsRow()
                     FeedbackRow()

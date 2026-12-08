@@ -64,7 +64,7 @@ final class ActivityCenter: ObservableObject {
         a.updated = Date()
         let old = activities.first { $0.id == a.id }
         let wasNeeding = old?.needsInput ?? false
-        if a.finished, old != nil, old?.finished == false { Feedback.play(.done) }
+        if a.finished, old != nil, old?.finished == false { Feedback.play(.done); Companion.shared.react(.cheer, for: 3) }
         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
             if let i = activities.firstIndex(where: { $0.id == a.id }) { activities[i] = a }
             else { activities.append(a) }

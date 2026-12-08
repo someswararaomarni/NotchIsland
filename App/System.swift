@@ -121,6 +121,10 @@ struct BatteryInfo: Equatable {
     var adapterName: String?       // e.g. "96W USB-C Power Adapter"
     var chargingWatts: Double?     // power going into the battery right now
     var notChargingReason: String?
+    var drawWatts: Double?         // power the Mac is using from the battery
+    var cycles: Int?
+    var health: Int?               // % of the original capacity
+    var temperature: Double?       // °C
 
     static func read() -> BatteryInfo {
         var b = BatteryInfo()
@@ -149,7 +153,15 @@ struct BatteryInfo: Equatable {
                 let ma = Double(raw.int64Value)
                 let w = Double(mv) * ma / 1_000_000
                 if b.charging, w > 0.5 { b.chargingWatts = w }
+                if !b.onAC, w < -0.3 { b.drawWatts = -w }
             }
+            b.cycles = prop("CycleCount") as? Int
+            // Health like System Settings: nominal full-charge capacity vs. design capacity.
+            let data = prop("BatteryData") as? [String: Any]
+            let nominal = (data?["NominalChargeCapacity"] as? Int) ?? (prop("NominalChargeCapacity") as? Int) ?? (data?["AppleRawMaxCapacity"] as? Int)
+            let design = (data?["DesignCapacity"] as? Int) ?? (prop("DesignCapacity") as? Int)
+            if let n = nominal, let d = design, d > 0 { b.health = min(100, Int((Double(n) / Double(d) * 100).rounded())) }
+            if let t = prop("Temperature") as? Int { b.temperature = Double(t) / 100 }
             if b.onAC, !b.charging, b.percent < 100,
                let cd = prop("ChargerData") as? [String: Any], let reason = cd["NotChargingReason"] as? Int, reason != 0 {
                 b.notChargingReason = reason & 0x80 != 0 ? "Optimised charging" : (reason & 0x4 != 0 ? "Too warm" : "Paused by macOS")
@@ -236,30 +248,112 @@ struct SystemPage: View {
 
     private var batteryCard: some View {
         let b = m.battery
-        let color: Color = b.onAC ? (b.slowCharger ? Theme.orange : Theme.green) : (b.percent <= 20 ? Theme.red : Theme.ink2)
-        return HStack(spacing: 14) {
-            ProgressRing(progress: Double(b.percent) / 100, color: color, size: 52, line: 5) {
-                Image(systemName: b.onAC ? "bolt.fill" : "battery.75").font(.system(size: 15, weight: .bold)).foregroundStyle(color)
-                    .symbolEffect(.pulse, isActive: b.charging)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(b.present ? "\(b.percent)%" : "No battery").font(.system(size: 18 * Appearance.shared.textScale, weight: .bold)).monospacedDigit()
-                    Text(b.charging ? "Charging" : (b.onAC ? "On power" : "On battery")).font(Theme.md(.semibold)).foregroundStyle(color)
+        let color: Color = b.onAC ? (b.slowCharger ? Theme.orange : Theme.green) : (b.percent <= 20 ? Theme.red : (b.percent <= 40 ? Theme.orange : Theme.green))
+        return HStack(alignment: .center, spacing: 14) {
+            LiquidBattery(level: Double(b.percent) / 100, color: color, charging: b.charging)
+                .frame(width: 74, height: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(b.present ? "\(b.percent)%" : "No battery").font(.system(size: 20 * Appearance.shared.textScale, weight: .bold)).monospacedDigit()
+                        .contentTransition(.numericText()).animation(.easeOut, value: b.percent)
+                    Text(b.charging ? "Charging" : (b.onAC ? (b.percent >= 99 ? "Full" : "On power") : "On battery"))
+                        .font(Theme.md(.semibold)).foregroundStyle(color)
+                    if b.onAC, b.slowCharger, let w = b.adapterWatts {
+                        Label("Slow charger · \(w) W", systemImage: "tortoise.fill").font(Theme.sm(.semibold)).foregroundStyle(Theme.orange)
+                    }
                 }
-                Text(b.chargerLine ?? (b.timeLine ?? "Unplugged")).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
-                if b.onAC, let t = b.timeLine { Text(t).font(Theme.sm()).foregroundStyle(Theme.ink3) }
+                Text(b.onAC ? (b.chargerLine ?? "On power") : (b.timeLine ?? "Estimating time left…"))
+                    .font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
+                HStack(spacing: 6) {
+                    if b.onAC, let t = b.timeLine { stat("clock", t) }
+                    if let d = b.drawWatts { stat("bolt.horizontal", String(format: "Using %.1f W", d)) }
+                    if let h = b.health { stat("heart.fill", "Health \(h)%", h < 80 ? Theme.orange : nil) }
+                    if let c = b.cycles { stat("arrow.triangle.2.circlepath", "\(c) cycles") }
+                    if let t = b.temperature { stat("thermometer.medium", String(format: "%.0f°C", t), t > 40 ? Theme.orange : nil) }
+                }
             }
-            Spacer()
-            if b.onAC, b.slowCharger, let w = b.adapterWatts {
-                Label("Slow charger (\(w) W)", systemImage: "tortoise.fill").font(Theme.sm(.semibold)).foregroundStyle(Theme.orange)
-            } else if let name = b.adapterName, b.onAC {
-                Text(name).font(Theme.sm()).foregroundStyle(Theme.ink3).lineLimit(1)
+            Spacer(minLength: 0)
+            if let name = b.adapterName, b.onAC {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Image(systemName: "powerplug.portrait.fill").font(.system(size: 14)).foregroundStyle(color)
+                    Text(name).font(.system(size: 9.5)).foregroundStyle(Theme.ink3).multilineTextAlignment(.trailing).lineLimit(2)
+                }
+                .frame(maxWidth: 110, alignment: .trailing)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(GlassTile(tint: b.charging ? color : nil, radius: 12))
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: b.onAC)
+    }
+
+    private func stat(_ icon: String, _ text: String, _ color: Color? = nil) -> some View {
+        Label(text, systemImage: icon).font(.system(size: 10, weight: .medium)).lineLimit(1)
+            .foregroundStyle(color ?? Theme.ink2)
+            .padding(.horizontal, 6).frame(height: 18)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.07)))
+    }
+}
+
+/// A battery drawn as a glass shell filled with moving liquid; sparks flow in while charging.
+struct LiquidBattery: View {
+    var level: Double
+    var color: Color
+    var charging: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            GeometryReader { g in
+                let w = g.size.width - 5, h = g.size.height
+                ZStack(alignment: .leading) {
+                    // liquid
+                    Wave(level: level, phase: t * (charging ? 3 : 1.2), amp: charging ? 2.2 : 1.2)
+                        .fill(LinearGradient(colors: [color.opacity(0.95), color.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+                        .frame(width: w, height: h)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    // shine
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
+                        .frame(width: w, height: h)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 1.2)
+                        .frame(width: w, height: h)
+                    // terminal
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.white.opacity(0.35))
+                        .frame(width: 3, height: h * 0.36).offset(x: w + 1.5)
+                    if charging {
+                        ForEach(0..<3, id: \.self) { i in
+                            let p = fmod(t * 0.9 + Double(i) / 3, 1)
+                            Image(systemName: "bolt.fill").font(.system(size: 9, weight: .black)).foregroundStyle(.white)
+                                .opacity(sin(p * .pi)).scaleEffect(0.7 + p * 0.5)
+                                .offset(x: w * CGFloat(p) - 4, y: CGFloat(sin(p * 6 + Double(i))) * 3)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Horizontal fill with a wavy right edge (battery level from left to right).
+struct Wave: Shape {
+    var level: Double
+    var phase: Double
+    var amp: CGFloat
+    var animatableData: Double { get { level } set { level = newValue } }
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let x0 = r.width * CGFloat(min(max(level, 0.04), 1))
+        p.move(to: .zero)
+        p.addLine(to: CGPoint(x: x0, y: 0))
+        let steps = 24
+        for i in 0...steps {
+            let y = r.height * CGFloat(i) / CGFloat(steps)
+            let x = x0 + CGFloat(sin(Double(i) / Double(steps) * .pi * 2 + phase)) * (level >= 0.99 ? 0 : amp)
+            p.addLine(to: CGPoint(x: x, y: y))
+        }
+        p.addLine(to: CGPoint(x: 0, y: r.height))
+        p.closeSubpath()
+        return p
     }
 }
 
