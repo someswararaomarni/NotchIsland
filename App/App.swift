@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         rebuildIslands()
         SoftwareDim.reapply()
+        TourWindow.showIfNeeded()   // first launch → feature tour; after an update → What's new
         // ⌥⌘N: open the island on the pointer's screen and give it keyboard focus (← → 1–7 Esc).
         HotKey.shared.onPress = { [weak self] in
             guard let island = self?.activeIsland else { return }

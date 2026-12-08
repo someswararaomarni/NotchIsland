@@ -1235,6 +1235,7 @@ struct ControlsTab: View {
                     CodexSetupRow()
                     Divider().overlay(Theme.hairline)
                     UpdatesRow()
+                    TourRow()
                 }
                 .padding(.bottom, 8)
             }
