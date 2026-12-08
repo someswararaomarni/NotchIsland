@@ -1565,6 +1565,8 @@ struct FeedRow: View {
                     else { RoundedRectangle(cornerRadius: 7).fill(Theme.btnSec) }
                 }
                 .frame(width: 30, height: 30)
+                .scaleEffect(hover ? 1.08 : 1)
+                .shadow(color: .black.opacity(hover ? 0.35 : 0), radius: 4, y: 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink))
@@ -1621,6 +1623,9 @@ struct FeedRow: View {
             }
         }
         .padding(.vertical, 8)
+        .padding(.horizontal, 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(hover ? 0.07 : 0)))
+        .padding(.horizontal, -6)
         .contentShape(Rectangle())
         .onTapGesture { if items.count > 1 { withAnimation(Motion.content) { open.toggle() } } else { store.open(items[0]) } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
