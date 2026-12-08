@@ -203,9 +203,19 @@ struct CompanionView: View {
 /// Controls › Settings › Appearance.
 struct CompanionRow: View {
     @ObservedObject var c = Companion.shared
-    @State private var bday = Date()
+    @State private var picking = false
+    @State private var month = Calendar.current.component(.month, from: Date())
+    @ObservedObject private var tint = Tint.shared
+
+    private var parts: (Int, Int)? {
+        guard let b = c.birthday, let m = Int(b.prefix(2)), let d = Int(b.suffix(2)) else { return nil }
+        return (m, d)
+    }
+    private static let months = Calendar.current.monthSymbols
+    private static let short = Calendar.current.shortMonthSymbols
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 CompanionView(size: 20)
                 VStack(alignment: .leading, spacing: 1) {
@@ -218,20 +228,69 @@ struct CompanionRow: View {
             }
             if c.enabled {
                 HStack(spacing: 8) {
-                    Text("Your birthday (party hat that day)").font(Theme.sm()).foregroundStyle(Theme.ink2)
-                    DatePicker("", selection: Binding(get: { bday }, set: { bday = $0
-                        let f = DateFormatter(); f.dateFormat = "MM-dd"; c.birthday = f.string(from: $0) }),
-                               displayedComponents: .date)
-                        .labelsHidden().datePickerStyle(.field).frame(width: 110)
-                    if c.birthday != nil { Button("Clear") { c.birthday = nil }.buttonStyle(.plain).font(Theme.sm()).foregroundStyle(Theme.ink3) }
+                    Text("Birthday").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                    Button { Haptics.tick(); if let p = parts { month = p.0 }; withAnimation(Motion.content) { picking.toggle() } } label: {
+                        HStack(spacing: 6) {
+                            Text("🎂").font(.system(size: 11))
+                            Text(parts.map { "\($0.1) \(Self.months[$0.0 - 1])" } ?? "Set a date").font(.system(size: 11.5, weight: .semibold))
+                            Image(systemName: picking ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold))
+                        }
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .foregroundStyle(Theme.ink)
+                        .background(Capsule().fill(Color.white.opacity(picking ? 0.16 : 0.08)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14)))
+                    }
+                    .buttonStyle(PressableStyle())
+                    if parts != nil {
+                        Button("Clear") { c.birthday = nil; picking = false }.buttonStyle(.plain).font(Theme.sm()).foregroundStyle(Theme.ink3)
+                    }
+                    Text("The cat wears a party hat that day").font(.system(size: 10)).foregroundStyle(Theme.ink3)
                     Spacer()
+                }
+                if picking { picker.transition(.opacity.combined(with: .move(edge: .top))) }
+            }
+        }
+    }
+
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(1...12, id: \.self) { m in
+                            Button { Haptics.tick(); withAnimation(Motion.content) { month = m } } label: {
+                                Text(Self.short[m - 1]).font(.system(size: 11, weight: m == month ? .bold : .medium))
+                                    .padding(.horizontal, 10).frame(height: 24)
+                                    .foregroundStyle(m == month ? .white : Theme.ink2)
+                                    .background(Capsule().fill(m == month ? tint.color : Color.white.opacity(0.06)))
+                            }
+                            .buttonStyle(PressableStyle()).id(m)
+                        }
+                    }
+                }
+                .onAppear { proxy.scrollTo(month, anchor: .center) }
+            }
+            let days = Calendar.current.range(of: .day, in: .month, for: Calendar.current.date(from: DateComponents(year: 2024, month: month))!)?.count ?? 31
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 4), count: 16), alignment: .leading, spacing: 4) {
+                ForEach(1...days, id: \.self) { d in
+                    let on = parts.map { $0.0 == month && $0.1 == d } ?? false
+                    Button {
+                        Haptics.tick()
+                        c.birthday = String(format: "%02d-%02d", month, d)
+                        withAnimation(Motion.content) { picking = false }
+                        if c.isBirthday { c.react(.cheer, for: 3) }
+                    } label: {
+                        Text("\(d)").font(.system(size: 11, weight: on ? .bold : .medium)).monospacedDigit()
+                            .frame(width: 26, height: 24)
+                            .foregroundStyle(on ? .white : Theme.ink)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? tint.color : Color.white.opacity(0.05)))
+                    }
+                    .buttonStyle(PressableStyle())
                 }
             }
         }
-        .onAppear {
-            if let b = c.birthday { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-                bday = f.date(from: "\(Calendar.current.component(.year, from: Date()))-\(b)") ?? Date() }
-        }
+        .padding(10)
+        .background(GlassTile(tint: nil, radius: 10))
     }
 }
 
