@@ -22,7 +22,10 @@ struct NotificationGroup: Identifiable {
     var latest: Date { items.first?.date ?? .distantPast }
     var appName: String {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
-            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            let n = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            // "Google Chrome Helper (Aperitif Alerts)" → "Google Chrome"
+            if let r = n.range(of: " Helper") { return String(n[..<r.lowerBound]) }
+            return n
         }
         return bundle.components(separatedBy: ".").last?.capitalized ?? bundle
     }
@@ -48,7 +51,8 @@ final class NotificationStore: ObservableObject {
     }
 
     private init() {
-        hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenNotifications") ?? [])
+        // Old-style ids ("sys-73") could hide new notifications that reused the number: drop them.
+        hidden = Set((UserDefaults.standard.stringArray(forKey: "hiddenNotifications") ?? []).filter { $0.split(separator: "-").count >= 3 || !$0.hasPrefix("sys-") })
         reload(force: true)
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in self?.reload(force: false) }
     }
@@ -145,7 +149,8 @@ final class NotificationStore: ObservableObject {
             }
             let date = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 3))
             guard !(title.isEmpty && body.isEmpty) else { continue }
-            out.append(NotificationItem(id: "sys-\(rec)", bundle: bundle, title: title,
+            // rec_id alone is reused by macOS after notifications are cleared, so add the delivery time.
+            out.append(NotificationItem(id: "sys-\(rec)-\(Int(date.timeIntervalSinceReferenceDate))", bundle: bundle, title: title,
                                         subtitle: subtitle, body: body, date: date, thread: thread))
         }
         return (out, false)

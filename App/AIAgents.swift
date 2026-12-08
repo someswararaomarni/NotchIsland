@@ -248,7 +248,8 @@ final class AIUsage: ObservableObject {
             if hrs < 24 { s.perHour[23 - hrs] += e.1 }
             proj[e.2, default: 0] += e.1
         }
-        s.topProjects = proj.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
+        s.topProjects = proj.filter { $0.key.range(of: "^[0-9a-f]{5,}$", options: .regularExpression) == nil }
+            .sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
         return s
     }
 
@@ -281,30 +282,37 @@ struct AIPage: View {
         let left = s.resetsAt.map { max(0, $0.timeIntervalSinceNow) } ?? 0
         let progress = s.windowStart == nil ? 0 : 1 - left / (5 * 3600)
         return VStack(alignment: .leading, spacing: 8) {
-            label("Current 5-hour window", "clock.arrow.circlepath")
+            label("5-hour window", "clock.arrow.circlepath")
             HStack(spacing: 14) {
-                ProgressRing(progress: progress, color: claude, size: 78, line: 7) {
-                    VStack(spacing: 0) {
-                        Text(!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens))).font(.system(size: 17, weight: .bold)).monospacedDigit()
-                        Text("tokens").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+                ProgressRing(progress: progress, color: claude, size: 84, line: 8) {
+                    VStack(spacing: 1) {
+                        Text(!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens)))
+                            .font(.system(size: 21, weight: .bold, design: .rounded)).monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text("tokens").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.ink2)
                     }
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     if let r = s.resetsAt {
-                        Text("Resets in \(dur(left))").font(Theme.md(.semibold))
-                        Text("at \(r.formatted(date: .omitted, time: .shortened))").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                        Text("Resets in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                        Text(dur(left)).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text("at \(r.formatted(date: .omitted, time: .shortened)) · \(s.windowMessages) replies")
+                            .font(.system(size: 11)).foregroundStyle(Theme.ink2)
                     } else {
-                        Text("No window running").font(Theme.md(.semibold))
-                        Text("Starts with your next message").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                        Text("No window running").font(.system(size: 15, weight: .bold))
+                        Text("Starts with your next message").font(.system(size: 11)).foregroundStyle(Theme.ink2)
                     }
-                    Text("\(s.windowMessages) replies").font(Theme.sm()).foregroundStyle(Theme.ink3)
                 }
             }
             Spark(values: s.perHour.map(Double.init), color: claude, max: nil).frame(height: 26)
             HStack {
-                Text("24 h ago").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+                Text("Last 24 h").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.ink3)
                 Spacer()
-                Text(s.model.map { $0.replacingOccurrences(of: "claude-", with: "").replacingOccurrences(of: "-", with: " ").capitalized } ?? "").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+                if let m = s.model {
+                    Text(Self.prettyModel(m)).font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 7).frame(height: 18)
+                        .background(Capsule().fill(claude.opacity(0.2))).foregroundStyle(claude)
+                }
             }
         }
         .padding(12).frame(maxHeight: .infinity, alignment: .topLeading)
@@ -315,10 +323,11 @@ struct AIPage: View {
         let s = u.snap
         let mx = max(s.perDay.max() ?? 1, 1)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 label("Last 7 days", "chart.bar.fill")
                 Spacer()
-                Text("Today \(AIUsage.fmt(s.todayTokens)) · week \(AIUsage.fmt(s.weekTokens))").font(Theme.sm(.semibold)).foregroundStyle(Theme.ink2)
+                stat("Today", AIUsage.fmt(s.todayTokens))
+                stat("Week", AIUsage.fmt(s.weekTokens))
             }
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(0..<7, id: \.self) { i in
@@ -326,7 +335,7 @@ struct AIPage: View {
                         RoundedRectangle(cornerRadius: 3)
                             .fill(i == 6 ? claude : claude.opacity(0.45))
                             .frame(height: max(3, 34 * CGFloat(s.perDay[i]) / CGFloat(mx)))
-                        Text(dayLetter(i)).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(Theme.ink3)
+                        Text(dayLetter(i)).font(.system(size: 10, weight: i == 6 ? .bold : .medium)).foregroundStyle(i == 6 ? Theme.ink : Theme.ink3)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -334,8 +343,13 @@ struct AIPage: View {
             .frame(height: 48, alignment: .bottom)
             .animation(.spring(response: 0.5, dampingFraction: 0.8), value: s.weekTokens)
             if !s.topProjects.isEmpty {
-                Text("Most: " + s.topProjects.map { "\($0.0) \(AIUsage.fmt($0.1))" }.joined(separator: " · "))
-                    .font(.system(size: 9.5)).foregroundStyle(Theme.ink3).lineLimit(1)
+                HStack(spacing: 5) {
+                    ForEach(Array(s.topProjects.enumerated()), id: \.offset) { _, p in
+                        Text("\(p.0) · \(AIUsage.fmt(p.1))").font(.system(size: 10.5, weight: .medium)).lineLimit(1)
+                            .padding(.horizontal, 7).frame(height: 19)
+                            .background(Capsule().fill(Color.white.opacity(0.08))).foregroundStyle(Theme.ink2)
+                    }
+                }
             }
         }
         .padding(10).background(GlassTile(tint: nil, radius: 12))
@@ -345,13 +359,14 @@ struct AIPage: View {
         let agents = live.sorted.filter { $0.kind == .agent }
         return VStack(alignment: .leading, spacing: 5) {
             label("Sessions · \(agents.count)", "terminal.fill")
-            if agents.isEmpty { Text("No agent running").font(Theme.sm()).foregroundStyle(Theme.ink3) }
+            if agents.isEmpty { Text("No agent running right now").font(.system(size: 12)).foregroundStyle(Theme.ink3).padding(.top, 2) }
             ForEach(agents.prefix(3)) { a in
                 HStack(spacing: 7) {
                     Circle().fill(a.needsInput ? Theme.orange : (a.finished ? Theme.green : claude)).frame(width: 7, height: 7)
                         .overlay(Circle().stroke(a.needsInput ? Theme.orange : claude, lineWidth: 1.5).scaleEffect(a.finished ? 1 : 1.8).opacity(a.finished ? 0 : 0.4))
-                    Text(a.subtitle.isEmpty ? a.title : a.subtitle).font(Theme.sm(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(a.needsInput ? "waiting for you" : (a.finished ? "done" : (a.steps.last?.text ?? "working"))).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+                    Text(a.subtitle.isEmpty ? a.title : a.subtitle).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(a.needsInput ? "Waiting for you" : (a.finished ? "Done" : (a.steps.last?.text ?? "Working…")))
+                        .font(.system(size: 11.5)).foregroundStyle(a.needsInput ? Theme.orange : Theme.ink2).lineLimit(1)
                     Spacer()
                     if let b = a.appBundleID {
                         Button("Open") { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() }
@@ -365,10 +380,23 @@ struct AIPage: View {
     }
 
     private func label(_ t: String, _ icon: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(claude)
-            Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(claude)
+            Text(t).font(.system(size: 12 * Appearance.shared.textScale, weight: .semibold)).foregroundStyle(Theme.ink2)
         }
+    }
+    private func stat(_ k: String, _ v: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(k).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink3)
+            Text(v).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(Theme.ink)
+        }
+        .padding(.leading, 8)
+    }
+    static func prettyModel(_ m: String) -> String {
+        let parts = m.replacingOccurrences(of: "claude-", with: "").split(separator: "-")
+        guard let name = parts.first else { return m }
+        let ver = parts.dropFirst().filter { $0.allSatisfy(\.isNumber) && $0.count <= 2 }.joined(separator: ".")
+        return name.capitalized + (ver.isEmpty ? "" : " " + ver)
     }
     private func dur(_ t: TimeInterval) -> String { let m = Int(t / 60); return m >= 60 ? "\(m / 60) h \(m % 60) m" : "\(m) min" }
     private func dayLetter(_ i: Int) -> String {
