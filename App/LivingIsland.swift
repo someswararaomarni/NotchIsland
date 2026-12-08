@@ -25,7 +25,7 @@ enum LivingLayout {
                 if a.permissionPending, let ap = a.approval {
                     return CGSize(width: 680, height: ap.kind == .command ? 222 : 286)
                 }
-                if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil || a.steps.count > 1 ? 200 : 178) }
+                if a.kind == .agent { return CGSize(width: 680, height: 236) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
@@ -236,101 +236,129 @@ struct PlainIconStyle: ButtonStyle {
 struct AgentCard: View {
     let activity: LiveActivity
     @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var usage = AIUsage.shared
+
+    private var accent: Color { activity.color }
+    private var state: (String, Color, Bool) {   // label, colour, animate
+        if activity.needsInput { return ("Needs you", Theme.orange, true) }
+        if activity.finished { return (activity.detail == "Stopped" ? "Stopped" : "Done", activity.detail == "Stopped" ? Theme.red : Theme.green, false) }
+        return ("Working", accent, true)
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            // Glass tile with the app's icon, ringed by step progress
-            ZStack {
-                ProgressRing(progress: activity.finished ? 1 : stepProgress, color: activity.color, size: 78, line: 5) {
-                    if let icon = AppIcons.icon(for: activity.appBundleID) {
-                        Image(nsImage: icon).resizable().interpolation(.high).frame(width: 44, height: 44)
-                    } else {
-                        Image(systemName: activity.icon).font(.system(size: 26, weight: .semibold)).foregroundStyle(activity.color)
-                    }
+        VStack(alignment: .leading, spacing: 9) {
+            header
+            if let p = activity.prompt, !p.isEmpty {
+                HStack(spacing: 7) {
+                    Image(systemName: "text.quote").font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
+                    Text(p).font(.system(size: 12 * Appearance.shared.textScale)).foregroundStyle(Theme.ink).lineLimit(1)
                 }
+                .padding(.horizontal, 10).frame(height: 26).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.28)))
             }
-            .frame(width: 104, height: 104)
-            .background(GlassTile(tint: activity.color, radius: 20))
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(headline).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
-                    Text(activity.subtitle).font(Theme.md()).foregroundStyle(Theme.ink2).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(status.0).font(Theme.sm(.bold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(status.1.opacity(0.18), in: Capsule())
-                        .foregroundStyle(status.1)
-                }
-                if let d = activity.detail {
-                    HStack(spacing: 8) {
-                        Text("$").foregroundStyle(activity.color)
-                        Text(d.replacingOccurrences(of: "Wants to run: ", with: "")).foregroundStyle(Color(white: 0.89)).lineLimit(1)
-                    }
-                    .font(.system(size: 12, design: .monospaced))
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.35)))
-                    .overlay(alignment: .leading) { Rectangle().fill(activity.color).frame(width: 2) }
-                } else if !activity.steps.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(activity.steps.suffix(3)) { st in
-                            HStack(spacing: 7) {
-                                switch st.state {
-                                case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).frame(width: 10)
-                                case .current: Circle().fill(activity.color).frame(width: 6, height: 6).shadow(color: activity.color, radius: 4).frame(width: 10)
-                                case .pending: Circle().strokeBorder(Theme.ink3).frame(width: 6, height: 6).frame(width: 10)
-                                }
-                                Text(st.text).lineLimit(1)
-                            }
-                            .font(.system(size: 11.5, weight: st.state == .current ? .medium : .regular))
-                            .foregroundStyle(st.state == .current ? Theme.ink : Theme.ink2)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 8) {
-                    if activity.permissionPending {
-                        Button { ActivityCenter.shared.answer(activity.id, .allow) } label: { Label("Allow", systemImage: "checkmark") }
-                            .buttonStyle(PillButtonStyle(fill: tint.color, height: 26))
-                            .keyboardShortcut(.defaultAction)
-                        Button { ActivityCenter.shared.answer(activity.id, .deny(nil)) } label: { Label("Deny", systemImage: "xmark") }
-                            .buttonStyle(SecondaryButtonStyle())
-                    }
-                    if let b = activity.appBundleID {
-                        Button {
-                            if activity.permissionPending { ActivityCenter.shared.answer(activity.id, .terminal) }
-                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
-                        } label: { Label(activity.permissionPending ? "In terminal" : "Open", systemImage: "terminal") }
-                        .buttonStyle(SecondaryButtonStyle())
-                    }
-                    if !activity.permissionPending {
-                        Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
-                            .buttonStyle(SecondaryButtonStyle())
-                    }
-                    Spacer()
-                }
+            if activity.needsInput, let d = activity.detail {
+                Label(d, systemImage: "bell.badge.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.orange).lineLimit(2)
+            } else {
+                timeline
             }
-            .frame(minHeight: 104, alignment: .top)
+            Spacer(minLength: 0)
+            footer
         }
     }
 
-    private var stepProgress: Double? {
-        guard !activity.steps.isEmpty else { return nil }
-        return Double(activity.steps.filter { $0.state == .done }.count) / Double(activity.steps.count)
+    private var header: some View {
+        HStack(spacing: 9) {
+            ZStack {
+                if let icon = AppIcons.icon(for: activity.appBundleID) { Image(nsImage: icon).resizable().frame(width: 22, height: 22) }
+                else { Image(systemName: activity.icon).foregroundStyle(accent) }
+            }
+            .frame(width: 32, height: 32)
+            .background(GlassTile(tint: accent, radius: 8))
+            VStack(alignment: .leading, spacing: 1) {
+                (Text(activity.title).foregroundStyle(Theme.ink) + Text("  ·  \(activity.subtitle)").foregroundStyle(Theme.ink2))
+                    .font(.system(size: 15 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(summary).font(.system(size: 11)).foregroundStyle(Theme.ink2).lineLimit(1).monospacedDigit()
+                }
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                if state.2 { PulseDot(color: state.1) } else { Image(systemName: activity.finished && state.0 == "Done" ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(state.1) }
+                Text(state.0).font(.system(size: 11.5, weight: .bold)).foregroundStyle(state.1)
+            }
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(Capsule().fill(state.1.opacity(0.15)))
+        }
     }
 
-    private var headline: String {
-        if activity.permissionPending { return "\(activity.title) wants to run a command" }
-        if activity.needsInput { return "\(activity.title) needs you" }
-        if activity.finished { return "\(activity.title) finished" }
-        return activity.title
+    private var summary: String {
+        let tools = activity.steps.count
+        var parts: [String] = []
+        if let s = activity.started {
+            let t = Int((activity.finished ? activity.updated : Date()).timeIntervalSince(s))
+            parts.append(t >= 60 ? "\(t / 60)m \(t % 60)s" : "\(t)s")
+        }
+        if activity.toolCount > 0 { parts.append("\(activity.toolCount) tool\(activity.toolCount == 1 ? "" : "s")") } else if tools > 0 { parts.append("\(tools) steps") }
+        if activity.finished { parts.append("finished \(Relative.ago(activity.updated)) ago".replacingOccurrences(of: "now ago", with: "just now")) }
+        return parts.joined(separator: " · ")
     }
-    private var status: (String, Color) {
-        if activity.needsInput { return ("Waiting", Theme.red) }
-        if activity.finished { return ("Done", Theme.green) }
-        let done = activity.steps.filter { $0.state == .done }.count
-        return (activity.steps.isEmpty ? "Running" : "\(done)/\(activity.steps.count)", Theme.ink2)
+
+    private var timeline: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(activity.steps.suffix(4).enumerated()), id: \.element.id) { _, st in
+                HStack(spacing: 9) {
+                    ZStack {
+                        Circle().fill(st.state == .current ? accent.opacity(0.22) : Color.white.opacity(0.06)).frame(width: 22, height: 22)
+                        Image(systemName: Self.icon(for: st.text)).font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(st.state == .current ? accent : Theme.ink2)
+                    }
+                    Text(st.text).font(.system(size: 12, weight: st.state == .current ? .semibold : .regular, design: st.text.hasPrefix("Bash") ? .monospaced : .default))
+                        .foregroundStyle(st.state == .current ? Theme.ink : Theme.ink2).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if st.state == .current { ProgressView().controlSize(.mini) }
+                    else if st.state == .done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green) }
+                }
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            }
+            if activity.steps.isEmpty {
+                HStack(spacing: 8) { ProgressView().controlSize(.mini); Text("Thinking…").font(.system(size: 12)).foregroundStyle(Theme.ink2) }
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: activity.steps.map(\.id))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            if let b = activity.appBundleID {
+                Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
+                    Label(activity.needsInput ? "Answer in terminal" : "Open", systemImage: "terminal")
+                }
+                .buttonStyle(PillButtonStyle(fill: activity.needsInput ? Theme.orange : accent, height: 26))
+            }
+            Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
+                .buttonStyle(SecondaryButtonStyle())
+            Spacer()
+            if let r = usage.snap.resetsAt {
+                HStack(spacing: 5) {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 10))
+                    Text("\(AIUsage.fmt(usage.snap.windowTokens)) this window · resets \(r.formatted(date: .omitted, time: .shortened))")
+                }
+                .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink3)
+            }
+        }
+        .onAppear { usage.watch() }
+        .onDisappear { usage.unwatch() }
+    }
+
+    static func icon(for step: String) -> String {
+        let s = step.lowercased()
+        if s.hasPrefix("bash") { return "terminal" }
+        if s.hasPrefix("edit") || s.hasPrefix("multiedit") || s.hasPrefix("write") { return "pencil" }
+        if s.hasPrefix("read") { return "doc.text" }
+        if s.hasPrefix("grep") || s.hasPrefix("glob") { return "magnifyingglass" }
+        if s.hasPrefix("web") { return "globe" }
+        if s.hasPrefix("task") || s.hasPrefix("agent") { return "person.2" }
+        return "sparkle"
     }
 }
 

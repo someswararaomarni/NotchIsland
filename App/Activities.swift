@@ -30,6 +30,9 @@ struct Approval: Equatable {
 struct LiveActivity: Identifiable, Equatable {
     enum Kind: String { case agent, download, timer, custom }
     var approval: Approval? = nil
+    var prompt: String? = nil          // what you asked the agent
+    var started: Date? = nil
+    var toolCount = 0
 
     var id: String
     var kind: Kind
@@ -153,10 +156,12 @@ enum ClaudeHookMapper {
         case "SessionStart", "UserPromptSubmit":
             var a = base()
             a.finished = false; a.needsInput = false; a.detail = nil
+            a.subtitle = project
             if event == "UserPromptSubmit" {
-                a.steps = []
-                if let p = json["prompt"] as? String { a.subtitle = "\(project) · \(p.prefix(60))" }
+                a.steps = []; a.toolCount = 0; a.started = Date(); a.color = Theme.orange
+                if let p = json["prompt"] as? String { a.prompt = p.replacingOccurrences(of: "\n", with: " ") }
             }
+            if a.started == nil { a.started = Date() }
             center.upsert(a)
 
         case "PreToolUse":
@@ -164,6 +169,8 @@ enum ClaudeHookMapper {
             a.finished = false; a.needsInput = false
             a.steps.removeAll { $0.state == .current }
             a.steps.append(ActivityStep(text: describe(json), state: .current))
+            a.toolCount += 1
+            if a.started == nil { a.started = Date() }
             a.steps = Array(a.steps.suffix(6))
             center.upsert(a)
 
