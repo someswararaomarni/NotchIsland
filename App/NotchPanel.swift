@@ -105,11 +105,11 @@ final class NotchPanel: NSPanel {
     override func scrollWheel(with e: NSEvent) {
         let topRow = (contentView?.bounds.height ?? 0) - 40
         let p = e.locationInWindow
-        if state.expanded, state.route == .now, p.y <= topRow, NowStack.items.count > 1,
-           abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX) {
+        if state.expanded, state.route == .now, p.y <= topRow, NowStack.items.count > 1 {
+            let raw = abs(e.scrollingDeltaY) >= abs(e.scrollingDeltaX) ? e.scrollingDeltaY : e.scrollingDeltaX
             if e.phase == .began || e.phase == .mayBegin { stackAcc = 0 }
-            stackAcc += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 12
-            if abs(stackAcc) > 24, Date().timeIntervalSince(lastWheel) > 0.3 {
+            stackAcc += e.hasPreciseScrollingDeltas ? raw : raw * 12
+            if abs(stackAcc) > 14, Date().timeIntervalSince(lastWheel) > 0.3 {
                 lastWheel = Date()
                 NowStack.cycle(stackAcc < 0 ? 1 : -1, state: state)
                 stackAcc = 0

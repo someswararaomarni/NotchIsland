@@ -973,7 +973,9 @@ enum NowStack {
     static func cycle(_ d: Int, state: IslandState) {
         let ids = items
         guard ids.count > 1 else { return }
-        let cur = state.focusedActivity ?? (ActivityCenter.shared.top.flatMap { $0.finished ? nil : $0.id } ?? "music")
+        let focused = state.focusedActivity == "__music" ? "music" : state.focusedActivity
+        let cur = focused.flatMap { ids.contains($0) ? $0 : nil }
+            ?? (ActivityCenter.shared.top.flatMap { $0.finished ? nil : $0.id } ?? "music")
         let i = ids.firstIndex(of: cur) ?? 0
         let next = ids[(i + d + ids.count) % ids.count]
         Haptics.tick()
