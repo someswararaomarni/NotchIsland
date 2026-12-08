@@ -25,7 +25,7 @@ enum LivingLayout {
         case .detail: return CGSize(width: 640, height: 268)
         }
     }
-    static let hubSize = CGSize(width: 640, height: 172)
+    static let hubSize = CGSize(width: 640, height: 214)
     static let max = CGSize(width: 640, height: 268)
 }
 
@@ -566,24 +566,43 @@ struct ToolTileView: View {
     let open: () -> Void
     @ObservedObject var config = HubConfig.shared
     @ObservedObject private var tint = Tint.shared
+    @ObservedObject private var music = MusicController.shared
+    @ObservedObject private var pomo = Pomodoro.shared
+
+    /// Tiles with something live get the accent outline (design C).
+    private var live: Bool {
+        switch page {
+        case .music: return music.playing
+        case .focus: return pomo.isActive
+        case .notifications: return NotificationStore.shared.total > 0
+        case .updates: return Updater.shared.available != nil
+        default: return false
+        }
+    }
 
     var body: some View {
         let t = ToolTile.make(page)
         Button(action: open) {
-            HStack(spacing: 10) {
-                Image(systemName: t.icon).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(t.color == .white ? Theme.ink : t.color)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(t.title).font(Theme.md(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(t.sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(live ? tint.color : (t.color == .white ? Theme.ink2 : t.color))
+                    Spacer()
+                    if page == .notifications, NotificationStore.shared.total > 0 {
+                        Text("\(NotificationStore.shared.total)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
+                    }
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 2)
+                Text(t.title).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(t.sub).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
             }
-            .padding(.horizontal, 8).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: compact ? 64 : 70, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(live ? tint.color.opacity(0.12) : Theme.chip))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(live ? tint.color.opacity(0.7) : Color.clear, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(TileStyle())
         .opacity(appeared ? 1 : 0)
@@ -752,9 +771,9 @@ struct FocusPage: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 24) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 124, line: 6) {
+            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 120, line: 9) {
                 VStack(spacing: 2) {
-                    Text(time).font(.system(size: 26, weight: .semibold, design: .monospaced))
+                    Text(time).font(.system(size: 24, weight: .semibold, design: .rounded)).monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.spring(response: 0.35), value: time)
                     Text(p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready")
@@ -887,8 +906,7 @@ struct TileStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(configuration.isPressed ? 0.08 : (hover ? 0.05 : 0))))
+            .brightness(configuration.isPressed ? 0.06 : (hover ? 0.03 : 0))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.6), value: configuration.isPressed)
             .onHover { hover = $0 }

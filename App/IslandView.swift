@@ -5,13 +5,13 @@ import UniformTypeIdentifiers
 
 enum Theme {
     // Design A tokens
-    static let ink = Color.white                                         // primary text
-    static let ink2 = Color(white: 0.63)                                 // #a0a0a0 secondary
-    static let ink3 = Color(white: 0.43)                                 // #6d6d6d muted
-    static let chip = Color(white: 0.11)                                 // #1c1c1c
-    static let btnSec = Color(white: 0.165)                              // #2a2a2c
-    static let surface = Color(white: 0.094)                             // #18181a
-    static let hairline = Color.white.opacity(0.08)
+    static let ink = Color(red: 0.90, green: 0.90, blue: 0.93)           // #e6e6ed primary text
+    static let ink2 = Color(red: 0.59, green: 0.59, blue: 0.62)          // #96969f secondary
+    static let ink3 = Color(red: 0.43, green: 0.43, blue: 0.47)          // #6e6e78 muted
+    static let chip = Color(red: 0.08, green: 0.08, blue: 0.094)         // #141418 tile / idle
+    static let btnSec = Color(red: 0.145, green: 0.145, blue: 0.17)      // #25252b controls
+    static let surface = Color(red: 0.094, green: 0.094, blue: 0.11)     // #18181c
+    static let hairline = Color(red: 0.165, green: 0.165, blue: 0.185)   // #2a2a2f
     // Legacy names kept for existing views
     static let card = Color.white.opacity(0.06)
     static let cardHi = btnSec
@@ -20,10 +20,10 @@ enum Theme {
     static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let red = Color(red: 1.0, green: 0.31, blue: 0.31)            // #ff5050
     static let orange = Color(red: 1.0, green: 0.62, blue: 0.04)
-    // Type scale: 16 / 13 / 11
-    static func lg(_ w: Font.Weight = .semibold) -> Font { .system(size: 16, weight: w) }
-    static func md(_ w: Font.Weight = .medium) -> Font { .system(size: 13, weight: w) }
-    static func sm(_ w: Font.Weight = .regular) -> Font { .system(size: 11, weight: w) }
+    // Type scale (design C): 14 / 12 / 10.5
+    static func lg(_ w: Font.Weight = .semibold) -> Font { .system(size: 14, weight: w) }
+    static func md(_ w: Font.Weight = .medium) -> Font { .system(size: 12, weight: w) }
+    static func sm(_ w: Font.Weight = .regular) -> Font { .system(size: 10.5, weight: w) }
 }
 
 struct PillButtonStyle: ButtonStyle {
@@ -32,13 +32,14 @@ struct PillButtonStyle: ButtonStyle {
     var height: CGFloat = 32
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: height < 28 ? 11 : 13, weight: .semibold))
-            .padding(.horizontal, height < 28 ? 10 : 16).frame(height: height)
-            .background(fill.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .foregroundStyle(fg ?? (fill.isLight ? Color.black : Color.white))
+            .font(.system(size: height < 28 ? 10.5 : 12, weight: .semibold))
+            .padding(.horizontal, height < 28 ? 10 : 14).frame(height: height)
+            .background(fill.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .foregroundStyle(fg ?? (fill.isLight && fill != Theme.btnSec ? Color.black : Color.white))
+            .shadow(color: fill == Theme.btnSec ? .clear : fill.opacity(0.35), radius: 8, y: 2)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -64,11 +65,11 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(Theme.sm(.medium))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 10).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(configuration.isPressed ? Color(white: 0.21) : Theme.btnSec))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -227,12 +228,12 @@ struct IslandView: View {
                 Color.black   // design A: pure black island; colour lives in the accent, not the surface
             }
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 32 : 14,
-                                          bottomTrailingRadius: state.expanded ? 32 : 14,
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 14,
+                                          bottomTrailingRadius: state.expanded ? 28 : 14,
                                           style: .continuous))
         .overlay(alignment: .bottom) {
-            // Collapsed + active: a thin glowing light line along the bottom edge, centred.
-            if !state.expanded && isActive {
+            // Design C: a glowing accent line along the bottom edge (open island always; closed when active).
+            if state.expanded || isActive {
                 Capsule()
                     .fill(tint.color)
                     .frame(width: max(0, size.width - 48), height: 2)
@@ -1262,11 +1263,10 @@ struct SelectPill: View {
                 if let icon { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
                 Text(title)
             }
-            .font(Theme.sm(.medium))
-            .padding(.horizontal, 12).frame(height: 28)
-            .background(Capsule().fill(selected ? accent.opacity(0.12) : Theme.chip))
-            .overlay(Capsule().strokeBorder(selected ? accent : .clear, lineWidth: 1))
-            .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+            .font(Theme.md(.medium))
+            .padding(.horizontal, 11).frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? accent.opacity(0.85) : Theme.btnSec))
+            .foregroundStyle(selected ? (accent.isLight ? .black : .white) : Theme.ink2)
             .animation(.easeOut(duration: 0.15), value: selected)
         }
         .buttonStyle(PressableStyle())
