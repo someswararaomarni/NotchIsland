@@ -185,7 +185,7 @@ final class AIUsage: ObservableObject {
         var perDay: [Int] = Array(repeating: 0, count: 7)      // oldest → today
         var perHour: [Int] = Array(repeating: 0, count: 24)    // last 24 h, oldest → now
         var topProjects: [(String, Int)] = []
-        var models: [String: Int] = [:]
+        var model: String?
         static func == (a: Snapshot, b: Snapshot) -> Bool { a.windowTokens == b.windowTokens && a.weekTokens == b.weekTokens && a.windowStart == b.windowStart }
         var resetsAt: Date? { windowStart.map { $0.addingTimeInterval(5 * 3600) } }
     }
@@ -210,7 +210,7 @@ final class AIUsage: ObservableObject {
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var events: [(Date, Int, String)] = []      // time, tokens, project
         var seen = Set<String>()
-        var model: String?
+        var models: [String: Int] = [:]
         let files = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension == "jsonl" && ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > weekAgo }
         for f in files {
