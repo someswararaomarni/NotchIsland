@@ -32,6 +32,7 @@ enum LivingLayout {
         case .detail(.focus): return CGSize(width: 680, height: 226)
         case .detail(.calendar): return CGSize(width: 680, height: 296)
         case .detail(.clipboard): return CGSize(width: 680, height: 262)
+        case .detail(.notifications): return CGSize(width: 680, height: 290)
         case .detail(.screenshots): return CGSize(width: 680, height: UserDefaults.standard.bool(forKey: "captureKind") ? 268 : 250)
         case .detail(.controls) where ControlsNav.shared.settings: return CGSize(width: 680, height: 296)
         case .detail(.controls): return CGSize(width: 680, height: 176 + CGFloat(Swift.max(0, DisplayController.shared.screens.count - 1)) * 40)

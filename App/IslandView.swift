@@ -1432,48 +1432,154 @@ struct SelectPill: View {
 
 struct NotificationsTab: View {
     @ObservedObject var store = NotificationStore.shared
-    @State private var collapsed: Set<String> = []
+    @State private var app: String? = nil      // nil = All
+
+    /// One feed row per app + chat, newest first.
+    private var rows: [(id: String, group: NotificationGroup, key: String, items: [NotificationItem])] {
+        var out: [(String, NotificationGroup, String, [NotificationItem])] = []
+        for g in store.groups where app == nil || g.bundle == app {
+            var order: [String] = []; var map: [String: [NotificationItem]] = [:]
+            for n in g.items { if map[n.chatKey] == nil { order.append(n.chatKey) }; map[n.chatKey, default: []].append(n) }
+            for k in order { out.append((g.bundle + "|" + k, g, k, map[k]!)) }
+        }
+        return out.sorted { ($0.3.first?.date ?? .distantPast) > ($1.3.first?.date ?? .distantPast) }
+            .map { (id: $0.0, group: $0.1, key: $0.2, items: $0.3) }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                if store.total > 0 {
-                    Text("\(store.total)").font(Theme.sm(.bold)).foregroundStyle(Theme.red)
-                        .padding(.horizontal, 7).frame(height: 18)
-                        .background(Capsule().fill(Theme.red.opacity(0.16)))
-                }
-                if store.needsAccess {
-                    Button { NotificationStore.openAccessSettings() } label: {
-                        Label("Allow Full Disk Access to see all apps", systemImage: "lock.fill").font(Theme.sm(.medium))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        appChip(nil, "All", store.total)
+                        ForEach(store.groups) { g in appChip(g.bundle, g.appName, g.items.count) }
                     }
-                    .buttonStyle(.plain).foregroundStyle(Theme.accent)
                 }
-                Spacer()
                 if store.total > 0 {
-                    Button("Clear all") { Haptics.tick(); withAnimation(Motion.content) { store.clearAll() } }
-                        .buttonStyle(.plain).font(Theme.sm(.semibold)).foregroundStyle(Theme.red)
+                    Button { Haptics.tick(); withAnimation(Motion.content) { store.clearAll(); app = nil } } label: {
+                        Label("Clear all", systemImage: "xmark.circle.fill")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
             }
-            if store.groups.isEmpty {
+            if store.needsAccess {
+                Button { NotificationStore.openAccessSettings() } label: {
+                    Label("Allow Full Disk Access to see every app's notifications", systemImage: "lock.fill").font(Theme.sm(.medium))
+                }
+                .buttonStyle(.plain).foregroundStyle(Tint.shared.color)
+            }
+            if rows.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(Theme.ink3)
-                    Text("No notifications").font(Theme.md()).foregroundStyle(Theme.ink2)
+                    Text("You're all caught up").font(Theme.md()).foregroundStyle(Theme.ink2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(GlassTile(tint: nil, radius: 12))
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(store.groups) { g in
-                            NotificationGroupView(group: g, isOpen: !collapsed.contains(g.id)) {
-                                withAnimation(Motion.content) {
-                                    if collapsed.contains(g.id) { collapsed.remove(g.id) } else { collapsed.insert(g.id) }
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                            FeedRow(group: r.group, key: r.key, items: r.items)
+                            if i < rows.count - 1 { Divider().overlay(Theme.ink.opacity(0.06)).padding(.leading, 42) }
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                }
+                .background(GlassTile(tint: nil, radius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+        .onChange(of: store.groups.map(\.bundle)) { _, b in if let a = app, !b.contains(a) { app = nil } }
+    }
+
+    private func appChip(_ bundle: String?, _ name: String, _ count: Int) -> some View {
+        let on = app == bundle
+        return Button { Haptics.tick(); withAnimation(Motion.content) { app = bundle } } label: {
+            HStack(spacing: 5) {
+                if let bundle, let icon = AppIcons.icon(for: bundle) { Image(nsImage: icon).resizable().frame(width: 15, height: 15) }
+                Text(name).font(Theme.sm(on ? .semibold : .medium)).lineLimit(1)
+                if count > 0 {
+                    Text("\(count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
+                }
+            }
+            .padding(.horizontal, 9).frame(height: 26)
+            .foregroundStyle(on ? Theme.ink : Theme.ink2)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(on ? 0.16 : 0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(on ? 0.2 : 0)))
+        }
+        .buttonStyle(PressableStyle())
+    }
+}
+
+/// Feed row: app icon, "App · chat", latest message (+N more), time; hover for Open / Clear; click to expand.
+struct FeedRow: View {
+    let group: NotificationGroup
+    let key: String
+    let items: [NotificationItem]
+    @ObservedObject var store = NotificationStore.shared
+    @State private var open = false
+    @State private var hover = false
+
+    private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                Group {
+                    if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable() }
+                    else { RoundedRectangle(cornerRadius: 7).fill(Theme.btnSec) }
+                }
+                .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink))
+                            .font(Theme.md(.semibold)).lineLimit(1)
+                        Spacer(minLength: 6)
+                        if hover {
+                            Button("Open") { store.open(items[0]) }.buttonStyle(SecondaryButtonStyle())
+                            Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
+                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                            }
+                            .buttonStyle(SecondaryButtonStyle()).help("Clear")
+                        } else {
+                            Text(ago(items[0].date)).font(Theme.sm()).foregroundStyle(Theme.ink3)
+                        }
+                    }
+                    if !open {
+                        (Text(items[0].body.isEmpty ? items[0].subtitle : items[0].body).foregroundStyle(Theme.ink2)
+                         + Text(items.count > 1 ? "  +\(items.count - 1) more" : "").foregroundStyle(Theme.ink).fontWeight(.semibold))
+                            .font(Theme.sm()).lineLimit(1)
+                    } else {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(items) { n in
+                                HStack(alignment: .top) {
+                                    Text(n.body.isEmpty ? n.subtitle : n.body).font(Theme.sm()).foregroundStyle(Theme.ink).lineLimit(3)
+                                    Spacer(minLength: 6)
+                                    Text(n.date, style: .time).font(.system(size: 10)).foregroundStyle(Theme.ink3)
                                 }
+                                .contentShape(Rectangle())
+                                .onTapGesture { store.open(n) }
                             }
                         }
+                        .padding(.top, 2)
                     }
                 }
             }
         }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture { if items.count > 1 { withAnimation(Motion.content) { open.toggle() } } else { store.open(items[0]) } }
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+        .contextMenu {
+            Button("Open \(group.appName)") { store.open(items[0]) }
+            Button("Clear this chat") { store.clear(chat: key, in: group) }
+            Button("Clear all from \(group.appName)") { store.clear(group) }
+        }
+    }
+
+    private func ago(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) && Date().timeIntervalSince(d) > 3 * 3600 ? d.formatted(date: .omitted, time: .shortened) : Relative.ago(d)
     }
 }
 
