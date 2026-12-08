@@ -27,19 +27,22 @@ final class LyricsStore: ObservableObject {
         key = k
         if let c = cache[k] { lines = c.0; plain = c.1; state = c.0.isEmpty && c.1 == nil ? .none : .ready; return }
         lines = []; plain = nil; state = .loading
-        var comps = URLComponents(string: "https://lrclib.net/api/search")!
-        comps.queryItems = [URLQueryItem(name: "track_name", value: clean), URLQueryItem(name: "artist_name", value: Self.cleanArtist(artist))]
-        var req = URLRequest(url: comps.url!)
-        req.setValue("NotchIsland (https://github.com/someswararaomarni/NotchIsland)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-            guard let self else { return }
-            let results = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
-            // Prefer synced lyrics with a duration close to the song's.
-            let best = results.sorted { a, b in
-                let da = abs((a["duration"] as? Double ?? 0) - duration), db = abs((b["duration"] as? Double ?? 0) - duration)
-                let sa = a["syncedLyrics"] is String ? 0 : 1, sb = b["syncedLyrics"] is String ? 0 : 1
-                return (sa, da) < (sb, db)
-            }.first
+        let queries = Self.queries(title: title, artist: artist)
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Try each version of the title until one has lyrics (synced preferred).
+            var best: [String: Any]?
+            for q in queries {
+                let results = Self.search(q)
+                let pick = results.sorted { a, b in
+                    let da = abs((a["duration"] as? Double ?? 0) - duration), db = abs((b["duration"] as? Double ?? 0) - duration)
+                    let sa = a["syncedLyrics"] is String ? 0 : 1, sb = b["syncedLyrics"] is String ? 0 : 1
+                    return (sa, da) < (sb, db)
+                }.first { r in duration <= 0 || abs((r["duration"] as? Double ?? duration) - duration) < 25 }
+                if let p = pick {
+                    if p["syncedLyrics"] is String { best = p; break }
+                    if best == nil { best = p }
+                }
+            }
             let synced = (best?["syncedLyrics"] as? String).map(Self.parse) ?? []
             let plain = best?["plainLyrics"] as? String
             DispatchQueue.main.async {
@@ -48,7 +51,44 @@ final class LyricsStore: ObservableObject {
                 self.lines = synced; self.plain = plain
                 self.state = synced.isEmpty && plain == nil ? .none : .ready
             }
+        }
+    }
+
+    /// Versions of the song to look up, most specific first.
+    static func queries(title: String, artist: String) -> [[URLQueryItem]] {
+        let t = cleanTitle(title), a = cleanArtist(artist)
+        var out: [[URLQueryItem]] = [[.init(name: "track_name", value: t), .init(name: "artist_name", value: a)]]
+        // "Artist - Song" or "Song - Artist" in YouTube titles
+        let base = title.components(separatedBy: " | ").first ?? title
+        for sep in [" - ", " – "] where base.contains(sep) {
+            let parts = base.components(separatedBy: sep).map { cleanTitle($0) }
+            if parts.count >= 2 {
+                out.append([.init(name: "track_name", value: parts[1]), .init(name: "artist_name", value: parts[0])])
+                out.append([.init(name: "track_name", value: parts[0]), .init(name: "artist_name", value: parts[1])])
+            }
+        }
+        // Film songs: drop "(From …)" and featured artists, then title only, then free text
+        let firstArtist = a.components(separatedBy: CharacterSet(charactersIn: ",&")).first?.trimmingCharacters(in: .whitespaces) ?? a
+        if firstArtist != a { out.append([.init(name: "track_name", value: t), .init(name: "artist_name", value: firstArtist)]) }
+        out.append([.init(name: "track_name", value: t)])
+        out.append([.init(name: "q", value: "\(t) \(firstArtist)")])
+        return out
+    }
+
+    private static func search(_ items: [URLQueryItem]) -> [[String: Any]] {
+        var comps = URLComponents(string: "https://lrclib.net/api/search")!
+        comps.queryItems = items
+        guard let url = comps.url else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("NotchIsland (https://github.com/someswararaomarni/NotchIsland)", forHTTPHeaderField: "User-Agent")
+        let sem = DispatchSemaphore(value: 0)
+        var out: [[String: Any]] = []
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            out = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
+            sem.signal()
         }.resume()
+        _ = sem.wait(timeout: .now() + 9)
+        return out
     }
 
     func index(at t: Double) -> Int? {
