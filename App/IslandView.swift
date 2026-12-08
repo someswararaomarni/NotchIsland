@@ -230,7 +230,15 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
         .background {
             ZStack {
-                Theme.island   // black (or light) island; colour lives in the accent, not the surface
+                Color.black
+                if state.expanded {
+                    // Frosted glass with the adaptive tint washing up from the bottom edge.
+                    Rectangle().fill(.ultraThinMaterial).opacity(0.55)
+                    Color.black.opacity(0.45)
+                    LinearGradient(colors: [.clear, tint.color.opacity(0.10), tint.color.opacity(0.22)],
+                                   startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.18))  // keeps the notch area solid
+                }
             }
         }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 14,

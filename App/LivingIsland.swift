@@ -656,9 +656,7 @@ struct ToolTileView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(live ? tint.color.opacity(0.12) : Theme.chip))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(live ? tint.color.opacity(0.7) : Color.clear, lineWidth: 1))
+            .background(GlassTile(tint: live ? tint.color : nil))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(TileStyle())

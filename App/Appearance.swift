@@ -37,7 +37,8 @@ final class Appearance: ObservableObject {
     private func bump() { revision += 1 }
     func refresh() {
         let systemLight = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua
-        let light = mode == .light || (mode == .auto && systemLight)
+        _ = systemLight
+        let light = false   // dark only
         if light != isLight { isLight = light }
         bump()
     }
@@ -50,10 +51,7 @@ struct AppearanceRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").font(Theme.md(.semibold))
             HStack(spacing: 6) {
-                ForEach(Appearance.Mode.allCases, id: \.self) { m in
-                    SelectPill(title: m.rawValue, selected: a.mode == m) { Haptics.tick(); a.mode = m }
-                }
-                Spacer().frame(width: 14)
+                Text("Text size").font(Theme.sm()).foregroundStyle(Theme.ink2)
                 ForEach(Appearance.TextSize.allCases, id: \.self) { t in
                     SelectPill(title: t.rawValue, selected: a.textSize == t) { Haptics.tick(); a.textSize = t }
                 }
@@ -187,8 +185,7 @@ struct ShortcutsPage: View {
                         }
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(running ? tint.color.opacity(0.12) : Theme.chip))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(running ? tint.color.opacity(0.7) : .clear))
+                        .background(GlassTile(tint: running ? tint.color : nil))
                     }
                     .buttonStyle(TileStyle())
                     .contextMenu { Button("Unpin") { store.toggle(name) } }
@@ -243,5 +240,21 @@ enum Relative {
         if m < 60 { return "in \(m) min" }
         if m < 60 * 12 { return "in \(m / 60) h \(m % 60) m" }
         return d.formatted(date: .abbreviated, time: .shortened)
+    }
+}
+
+/// Liquid-glass card: translucent fill, light top edge, soft tint when live.
+struct GlassTile: View {
+    var tint: Color?
+    var radius: CGFloat = 10
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(.ultraThinMaterial).opacity(0.5)
+            shape.fill(LinearGradient(colors: [Color.white.opacity(0.09), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+            if let tint { shape.fill(LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+        }
+        .overlay(shape.strokeBorder(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.18 : 0.7), (tint ?? .white).opacity(0.04)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
