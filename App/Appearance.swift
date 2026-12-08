@@ -216,7 +216,13 @@ struct ShortcutsPage: View {
             if picking {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        if store.all.isEmpty { Text("No shortcuts found. Make some in the Shortcuts app.").font(Theme.sm()).foregroundStyle(Theme.ink2) }
+                        if store.all.isEmpty {
+                            Text("No shortcuts yet. Make one in the Shortcuts app and it appears here.").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                            Button { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app")) } label: {
+                                Label("Open Shortcuts", systemImage: "arrow.up.forward.app")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                        }
                         ForEach(store.all, id: \.self) { n in
                             SelectPill(title: n, selected: store.pinned.contains(n)) { Haptics.tick(); store.toggle(n) }
                         }
