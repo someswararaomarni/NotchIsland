@@ -1573,19 +1573,16 @@ struct FeedRow: View {
                         if let s = sent {
                             Text(s).font(Theme.sm(.semibold)).foregroundStyle(Theme.green).transition(.opacity)
                         } else if hover || replying {
-                            Button { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } } label: {
-                                Label("Reply", systemImage: "arrowshape.turn.up.left.fill")
-                            }
-                            .buttonStyle(SecondaryButtonStyle())
-                            Button("Open") { store.open(items[0]) }.buttonStyle(SecondaryButtonStyle())
-                            Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
-                                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
-                            }
-                            .buttonStyle(SecondaryButtonStyle()).help("Clear")
+                            rowButton("Reply", "arrowshape.turn.up.left.fill") { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } }
+                            rowButton("Open", nil) { store.open(items[0]) }
+                            rowButton(nil, "xmark") { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } }
+                                .help("Clear")
                         } else {
                             Text(ago(items[0].date)).font(Theme.sm()).foregroundStyle(Theme.ink3)
                         }
                     }
+                    // Fixed height: the hover buttons replace the time without pushing the preview down.
+                    .frame(height: 20)
                     if replying {
                         HStack(spacing: 6) {
                             TextField(ReplyService.canSendDirectly(items[0]) || group.bundle.lowercased().contains("whatsapp") ? "Reply to \(name)…" : "Reply to \(name) (opens \(group.appName))…", text: $reply)
@@ -1632,6 +1629,22 @@ struct FeedRow: View {
             Button("Clear this chat") { store.clear(chat: key, in: group) }
             Button("Clear all from \(group.appName)") { store.clear(group) }
         }
+    }
+
+    /// Small 20pt-tall pill so hovering never changes the row's height.
+    private func rowButton(_ title: String?, _ icon: String?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon).font(.system(size: 9, weight: .bold)) }
+                if let title { Text(title).font(.system(size: 10.5, weight: .semibold)) }
+            }
+            .padding(.horizontal, title == nil ? 6 : 8).frame(height: 20)
+            .foregroundStyle(Theme.ink)
+            .background(Capsule().fill(Color.white.opacity(0.12)))
+            .fixedSize()
+        }
+        .buttonStyle(PressableStyle())
+        .transition(.opacity)
     }
 
     private func send() {
