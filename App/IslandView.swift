@@ -34,7 +34,7 @@ struct PillButtonStyle: ButtonStyle {
     var fg: Color? = nil
     var height: CGFloat = 32
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        configuration.label.lineLimit(1).fixedSize()
             .font(.system(size: height < 28 ? 10.5 : 12, weight: .semibold))
             .padding(.horizontal, height < 28 ? 10 : 14).frame(height: height)
             .background(fill.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -64,7 +64,7 @@ struct IconCircleStyle: ButtonStyle {
 /// Clear, bright secondary button (not greyed out): lighter fill, white content, fine outline.
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        configuration.label.lineLimit(1).fixedSize()
             .font(Theme.sm(.medium))
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 10).frame(height: 26)
@@ -453,10 +453,11 @@ struct ActivityCard: View {
     var onBack: () -> Void
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(alignment: .top, spacing: 16) {
+            ZStack {
             if showsRing {
                 ProgressRing(progress: activity.finished ? 1 : (activity.progress ?? stepProgress),
-                             color: activity.color, size: 92, line: 7) {
+                             color: activity.color, size: 78, line: 6) {
                     VStack(spacing: 0) {
                         Text(centerText).font(.system(size: 20, weight: .bold)).monospacedDigit()
                         Text(centerLabel).font(.system(size: 9)).foregroundStyle(Theme.secondary)
@@ -464,17 +465,16 @@ struct ActivityCard: View {
                 }
             } else {
                 // Simple prompt / event: a large icon instead of an empty progress ring.
-                ZStack {
-                    Circle().fill(activity.color.opacity(0.18))
-                    Circle().strokeBorder(activity.color.opacity(0.4), lineWidth: 1.5)
-                    Image(systemName: activity.icon).font(.system(size: 34, weight: .semibold))
-                        .foregroundStyle(activity.color)
-                }
-                .frame(width: 92, height: 92)
+                Image(systemName: activity.icon).font(.system(size: 36, weight: .semibold))
+                    .foregroundStyle(activity.color)
+                    .shadow(color: activity.color.opacity(0.5), radius: 10)
             }
+            }
+            .frame(width: 104, height: 104)
+            .background(GlassTile(tint: activity.color, radius: 20))
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Text(activity.title).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Text(activity.title).font(.system(size: 17 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
                     if showsRing {
                         Text(activity.subtitle).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
@@ -488,7 +488,7 @@ struct ActivityCard: View {
                     }
                 }
                 if !showsRing && !activity.subtitle.isEmpty {
-                    Text(activity.subtitle).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2)
+                    Text(activity.subtitle).font(Theme.md()).foregroundStyle(Theme.secondary).lineLimit(2)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(activity.steps.suffix(4)) { step in
@@ -527,9 +527,9 @@ struct ActivityCard: View {
                             .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
                     }
                     if activity.id.hasPrefix(CalendarStore.reminderPrefix) {
-                        Button { CalendarStore.openCalendarApp() } label: { Label("Open in Calendar", systemImage: "calendar") }
+                        Button { CalendarStore.openCalendarApp() } label: { Label("Calendar", systemImage: "calendar") }
                             .buttonStyle(SecondaryButtonStyle())
-                        Button { CalendarStore.shared.snooze(activity.id) } label: { Label("Snooze 5 min", systemImage: "zzz") }
+                        Button { CalendarStore.shared.snooze(activity.id) } label: { Label("Snooze 5m", systemImage: "zzz") }
                             .buttonStyle(SecondaryButtonStyle())
                     }
                     if activity.id == Updater.activityID {

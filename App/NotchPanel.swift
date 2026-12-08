@@ -85,9 +85,22 @@ final class NotchPanel: NSPanel {
     }
 
     /// Mouse wheel (not trackpad) over the top row flips cards; elsewhere it scrolls normally.
+    private var stackAcc: CGFloat = 0
     override func scrollWheel(with e: NSEvent) {
         let topRow = (contentView?.bounds.height ?? 0) - 40
         let p = e.locationInWindow
+        // Now with several live activities: scrolling anywhere below the top bar (trackpad or mouse wheel) flips the stack.
+        if state.expanded, state.route == .now, p.y <= topRow, NowStack.items.count > 1,
+           abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX) {
+            if e.phase == .began || e.phase == .mayBegin { stackAcc = 0 }
+            stackAcc += e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 12
+            if abs(stackAcc) > 24, Date().timeIntervalSince(lastWheel) > 0.3 {
+                lastWheel = Date()
+                NowStack.cycle(stackAcc < 0 ? 1 : -1, state: state)
+                stackAcc = 0
+            }
+            return
+        }
         if state.expanded, !e.hasPreciseScrollingDeltas, p.y > topRow,
            abs(e.scrollingDeltaY) > abs(e.scrollingDeltaX), Date().timeIntervalSince(lastWheel) > 0.25 {
             lastWheel = Date()

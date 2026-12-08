@@ -16,8 +16,8 @@ enum LivingLayout {
         case .now:
             switch now {
             case .activity(let a):
-                if a.kind == .agent { return CGSize(width: 560, height: a.detail != nil ? 214 : 186) }
-                return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
+                if a.kind == .agent { return CGSize(width: 680, height: a.detail != nil ? 214 : 186) }
+                return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
             }
@@ -1011,7 +1011,7 @@ struct StackedNow<Content: View>: View {
                             .onTapGesture { withAnimation(Motion.morph) { state.focusedActivity = id == "music" ? "__music" : id } }
                     }
                 }
-                .offset(y: 10)
+                .offset(y: 4)
             }
         }
     }
