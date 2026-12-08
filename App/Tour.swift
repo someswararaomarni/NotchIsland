@@ -61,6 +61,9 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.3.2", [
+            ("arrow.clockwise", "Check now works every time", "Updates › Check now always checks and always sees the newest version."),
+        ]),
         ("1.3.1", [
             ("sparkles", "Feature tour", "A quick tour for new users. Replay it any time from Controls › Settings."),
             ("gift", "What's new", "After each update, this screen shows what changed."),
