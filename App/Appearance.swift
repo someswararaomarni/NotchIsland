@@ -11,6 +11,8 @@ final class Appearance: ObservableObject {
     @Published var mode: Mode { didSet { save(); refresh() } }
     @Published var textSize: TextSize { didSet { save(); bump() } }
     @Published var comfortable: Bool { didSet { save(); bump() } }
+    enum Surface: String, CaseIterable { case glass = "Glass", frosted = "Frosted" }
+    @Published var surface: Surface { didSet { UserDefaults.standard.set(surface.rawValue, forKey: "surface"); bump() } }
     /// Changes whenever anything visual changes, so the island rebuilds with the new tokens.
     @Published private(set) var revision = 0
     @Published private(set) var isLight = false
@@ -22,6 +24,7 @@ final class Appearance: ObservableObject {
         mode = Mode(rawValue: d.string(forKey: "appearanceMode") ?? "") ?? .dark
         textSize = TextSize(rawValue: d.string(forKey: "textSize") ?? "") ?? .normal
         comfortable = d.bool(forKey: "comfortableSpacing")
+        surface = Surface(rawValue: d.string(forKey: "surface") ?? "") ?? .frosted
         observer = NSApp?.observe(\.effectiveAppearance) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } }
         refresh()
     }
@@ -51,6 +54,11 @@ struct AppearanceRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").font(Theme.md(.semibold))
             HStack(spacing: 6) {
+                Text("Surface").font(Theme.sm()).foregroundStyle(Theme.ink2)
+                ForEach(Appearance.Surface.allCases, id: \.self) { s in
+                    SelectPill(title: s.rawValue, selected: a.surface == s) { Haptics.tick(); a.surface = s }
+                }
+                Spacer().frame(width: 14)
                 Text("Text size").font(Theme.sm()).foregroundStyle(Theme.ink2)
                 ForEach(Appearance.TextSize.allCases, id: \.self) { t in
                     SelectPill(title: t.rawValue, selected: a.textSize == t) { Haptics.tick(); a.textSize = t }
@@ -249,9 +257,17 @@ struct GlassTile: View {
     var radius: CGFloat = 10
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let glass = Appearance.shared.surface == .glass
         ZStack {
-            shape.fill(.ultraThinMaterial).opacity(0.5)
-            shape.fill(LinearGradient(colors: [Color.white.opacity(0.09), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+            if glass {
+                // Liquid glass: clear body, bright specular top edge
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.13), Color.white.opacity(0.02), Color.white.opacity(0.05)],
+                                          startPoint: .top, endPoint: .bottom))
+            } else {
+                // Frosted: milky blur
+                shape.fill(.ultraThinMaterial).opacity(0.75)
+                shape.fill(Color.white.opacity(0.05))
+            }
             if let tint { shape.fill(LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
         }
         .overlay(shape.strokeBorder(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.18 : 0.7), (tint ?? .white).opacity(0.04)],

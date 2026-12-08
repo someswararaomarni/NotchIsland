@@ -18,11 +18,12 @@ enum LivingLayout {
             case .activity(let a):
                 if a.kind == .agent { return CGSize(width: 560, height: a.detail != nil ? 214 : 186) }
                 return a.permissionPending || a.detail != nil ? CGSize(width: 500, height: 236) : CGSize(width: 480, height: 200)
-            case .music: return CGSize(width: 640, height: 264)
+            case .music: return CGSize(width: 680, height: 228)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
             }
         case .hub: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
-        case .detail: return CGSize(width: 640, height: 268)
+        case .detail(.music): return CGSize(width: 680, height: 228)
+        case .detail: return CGSize(width: 680, height: 280)
         }
     }
     static let hubSize = CGSize(width: 680, height: 254)

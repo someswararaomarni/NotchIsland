@@ -233,8 +233,14 @@ struct IslandView: View {
                 Color.black
                 if state.expanded {
                     // Frosted glass with the adaptive tint washing up from the bottom edge.
-                    Rectangle().fill(.ultraThinMaterial).opacity(0.55)
-                    Color.black.opacity(0.45)
+                    if appearance.surface == .frosted {
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.75)
+                        Color.black.opacity(0.40)
+                    } else {
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.25)
+                        Color.black.opacity(0.30)
+                        LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .bottom, endPoint: .center)
+                    }
                     LinearGradient(colors: [.clear, tint.color.opacity(0.10), tint.color.opacity(0.22)],
                                    startPoint: .top, endPoint: .bottom)
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.18))  // keeps the notch area solid
