@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.3.1</title>
+      <pubDate>Tue, 08 Dec 2026 10:38:40 +0000</pubDate>
+      <sparkle:version>202612081607</sparkle:version>
+      <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.3.1</h3><ul><li><b>Feature tour:</b> new users get a short tour of what NotchIsland can do. Replay it any time from Controls › Settings.</li><li><b>What's new:</b> after each update, a screen shows what changed.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.3.1/NotchIsland-1.3.1.zip" type="application/octet-stream" sparkle:edSignature="/RlvZXqaHIr3iab7txeIzg3rzc258/S6NQ9bhYFIGkceUs+y9AP6CvVMKARbm8RaUblkkr6G/1jMCqZQronqDQ==" length="4622140" />
+    </item>
+    <item>
       <title>NotchIsland 1.3.0</title>
       <pubDate>Tue, 08 Dec 2026 10:27:22 +0000</pubDate>
       <sparkle:version>202612081556</sparkle:version>
