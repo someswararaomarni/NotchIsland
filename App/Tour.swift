@@ -61,6 +61,11 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.1", [
+            ("quote.bubble.fill", "Full lyrics view", "Five synced lines with karaoke fill, and a wave during instrumental breaks."),
+            ("waveform.path", "Wavy timeline", "The progress line moves like a wave while music plays."),
+            ("checkmark.shield", "Smarter approvals", "Answer in Claude's terminal and the island's card closes at once; reasons keep Claude working."),
+        ]),
         ("1.4.0", [
             ("sparkle", "AI agents", "Approve commands, file edits and plans from the island, with one-tap reasons. Usage for the 5-hour window and the week."),
             ("cpu", "System and battery", "CPU cores, memory, network, top apps, and your charger's watts, health and cycles."),
