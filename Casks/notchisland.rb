@@ -1,6 +1,6 @@
 cask "notchisland" do
-  version "1.3.1"
-  sha256 "cdba8958fed079f41f5b679233ae8e28a8fb5f24f9c1dd27704b8838c1cc2dc6"
+  version "1.3.2"
+  sha256 "8359a4866fa739f33e06644318f668e13558aaacb45d3669670059c19eb2289c"
 
   url "https://github.com/someswararaomarni/NotchIsland/releases/download/v#{version}/NotchIsland-#{version}.zip"
   name "NotchIsland"
