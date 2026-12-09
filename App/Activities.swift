@@ -333,9 +333,16 @@ enum ClaudeHookMapper {
     private static func describe(_ json: [String: Any]) -> String {
         let tool = json["tool_name"] as? String ?? "Tool"
         let input = json["tool_input"] as? [String: Any] ?? [:]
+        // Commands come with a short plain-English description ("Build the app"): show that, not the shell text.
+        if let d = input["description"] as? String, !d.isEmpty { return d }
         if let path = input["file_path"] as? String { return "\(tool) \(URL(fileURLWithPath: path).lastPathComponent)" }
         if let cmd = input["command"] as? String { return "\(tool): \(cmd.prefix(50))" }
         if let pattern = input["pattern"] as? String { return "\(tool) \(pattern.prefix(40))" }
+        // MCP tools: "mcp__server__open_page" → "Open page"
+        if tool.hasPrefix("mcp__"), let name = tool.components(separatedBy: "__").last, !name.isEmpty {
+            let words = name.replacingOccurrences(of: "_", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
         return tool
     }
 

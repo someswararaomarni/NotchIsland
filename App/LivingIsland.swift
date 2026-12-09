@@ -279,7 +279,7 @@ struct AgentCard: View {
             : cur.map { Self.doing($0.text) } ?? "Thinking…"
         return Text(text)
             .font(.system(size: 19 * Appearance.shared.textScale, weight: .semibold)).lineLimit(1)
-            .foregroundStyle(Theme.ink)
+            .foregroundStyle(state.2 && !activity.needsInput ? Theme.ink.opacity(0.62) : Theme.ink)
             .modifier(Shimmer(on: state.2 && !activity.needsInput))
             .id(text)
             .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
@@ -310,14 +310,31 @@ struct AgentCard: View {
     /// "Write Foo.swift" → "Writing Foo.swift", "Bash: npm test" → "Running npm test".
     static func doing(_ s: String) -> String { verb(s, ing: true) }
     static func did(_ s: String) -> String { verb(s, ing: false) }
+    /// "cd ~/x && ./scripts/build.sh --fast" → "build.sh", "python3 - <<'E'" → "a python3 script", "git commit -m …" → "git commit".
+    static func shortCommand(_ c: String) -> String {
+        var cmd = c
+        if let r = cmd.range(of: "&& ", options: .backwards) { cmd = String(cmd[r.upperBound...]) }
+        if let r = cmd.range(of: "; ", options: .backwards) { cmd = String(cmd[r.upperBound...]) }
+        if let r = cmd.range(of: " |") { cmd = String(cmd[..<r.lowerBound]) }
+        let parts = cmd.split(separator: " ").map(String.init).filter { !$0.contains("=") || $0.hasPrefix("-") }
+        guard let first = parts.first else { return c }
+        let prog = URL(fileURLWithPath: first).lastPathComponent
+        if cmd.contains("<<") || parts.dropFirst().first == "-" { return "a \(prog) script" }
+        if let second = parts.dropFirst().first, !second.hasPrefix("-"), !second.contains("/"), second.count < 20,
+           ["git", "npm", "pnpm", "yarn", "swift", "cargo", "go", "docker", "brew", "xcodebuild", "gh", "make"].contains(prog) {
+            return "\(prog) \(second)"
+        }
+        return prog
+    }
+
     private static func verb(_ s: String, ing: Bool) -> String {
-        let map: [(String, String, String)] = [("Bash:", "Running", "Ran"), ("Bash", "Running", "Ran"), ("MultiEdit", "Editing", "Edited"), ("Edit", "Editing", "Edited"),
+        let map: [(String, String, String)] = [("Run:", "Running", "Ran"), ("Bash:", "Running", "Ran"), ("Bash", "Running", "Ran"), ("MultiEdit", "Editing", "Edited"), ("Edit", "Editing", "Edited"),
             ("Write", "Writing", "Wrote"), ("Read", "Reading", "Read"), ("Grep", "Searching", "Searched"), ("Glob", "Finding", "Found"),
             ("WebFetch", "Reading", "Read"), ("WebSearch", "Searching the web for", "Searched"), ("Task", "Delegating", "Delegated"), ("Agent", "Delegating", "Delegated")]
         for (k, a, b) in map where s.hasPrefix(k) {
             var rest = String(s.dropFirst(k.count)).trimmingCharacters(in: .whitespaces)
             if rest.hasPrefix(":") { rest = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces) }
-            if k.hasPrefix("Bash"), let r = rest.range(of: "&& ", options: .backwards) { rest = String(rest[r.upperBound...]) }   // "cd x && npm test" → "npm test"
+            if k.hasPrefix("Bash") || k == "Run:" { rest = shortCommand(rest) }
             return rest.isEmpty ? (ing ? a : b) : "\(ing ? a : b) \(rest)"
         }
         return s
@@ -467,8 +484,8 @@ struct Shimmer: ViewModifier {
         content.overlay {
             if on {
                 GeometryReader { g in
-                    LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 70)
+                    LinearGradient(colors: [.clear, .white, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 90)
                         .offset(x: x * (g.size.width + 70) - 70)
                 }
                 .mask(content)
