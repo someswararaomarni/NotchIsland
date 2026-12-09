@@ -1266,8 +1266,10 @@ struct FocusPage: View {
                             .buttonStyle(PillButtonStyle(fill: Theme.btnSec, height: 30))
                     }
                     Spacer()
+                    Toggle("Auto-start next", isOn: $p.autoStart).toggleStyle(.switch).controlSize(.mini)
+                        .font(Theme.sm()).foregroundStyle(Theme.ink2)
+                        .help("When a round ends, start the break (or the next focus round) on its own")
                     rounds
-                    Text("4 rounds").font(Theme.sm()).foregroundStyle(Theme.ink3)
                 }
             }
         }

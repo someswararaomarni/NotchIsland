@@ -53,6 +53,8 @@ final class PlanLimits: ObservableObject {
                 self.inFlight = false
                 switch result {
                 case .success(let (f, s)):
+                    self.warnIfNear(old: self.five, new: f, "5-hour")
+                    self.warnIfNear(old: self.seven, new: s, "weekly")
                     self.five = f; self.seven = s; self.updated = Date(); self.state = .ready
                     if self.timer == nil, self.watching > 0 {
                         self.timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refresh(force: false) }
@@ -132,6 +134,15 @@ final class PlanLimits: ObservableObject {
     }
 
     // MARK: Text helpers
+
+    /// One heads-up when a window first passes 90%.
+    private func warnIfNear(old: Window?, new: Window?, _ name: String) {
+        guard let n = new, n.percent >= 90, (old?.percent ?? 0) < 90, old != nil else { return }
+        NotificationStore.shared.add(local: NotificationItem(
+            id: "limit-\(name)-\(UUID().uuidString)", bundle: "NotchIsland",
+            title: "Claude \(name) limit at \(Int(n.percent.rounded()))%", subtitle: "",
+            body: "Resets " + Self.resetText(n.resetsAt, long: true), date: Date()))
+    }
 
     static func resetText(_ d: Date?, long: Bool) -> String {
         guard let d else { return "" }

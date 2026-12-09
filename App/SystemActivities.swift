@@ -251,6 +251,10 @@ final class Pomodoro: ObservableObject {
     @Published var longBreak = UserDefaults.standard.object(forKey: "longBreak") as? Int ?? 15 {
         didSet { UserDefaults.standard.set(longBreak, forKey: "longBreak") }
     }
+    /// Start the next phase on its own when one ends; off = wait for you to press Resume.
+    @Published var autoStart = UserDefaults.standard.object(forKey: "focusAutoStart") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(autoStart, forKey: "focusAutoStart") }
+    }
     private var total: TimeInterval = 25 * 60
     private var endsAt: Date?
     private var timer: Timer?
@@ -304,7 +308,7 @@ final class Pomodoro: ObservableObject {
     }
 
     private func advance() {
-        Feedback.play(.done)
+        // (The pop-open below plays the sound.)
         let finished = phase
         if phase == .focus {
             setPhase(round % 4 == 0 ? .long : .short)
@@ -316,7 +320,12 @@ final class Pomodoro: ObservableObject {
             id: "pomo-\(UUID().uuidString)", bundle: "NotchIsland",
             title: "\(finished.rawValue) done", subtitle: "", body: "Next: \(phase.rawValue)", date: Date()))
         endsAt = Date().addingTimeInterval(remaining)
+        if !autoStart { running = false; timer?.invalidate() }
         publish()
+        // Pop the island open on the timer for a few seconds so the round end is hard to miss.
+        if let a = ActivityCenter.shared.activities.first(where: { $0.id == Self.activityID }) {
+            ActivityCenter.shared.onNeedsAttention?(a)
+        }
     }
 
     private func publish() {

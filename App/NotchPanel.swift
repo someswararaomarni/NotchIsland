@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Quartz
 
 enum IslandTab: String, CaseIterable, Identifiable {
     case music = "Music", screenshots = "Screenshots", vault = "Vault", controls = "Controls", notifications = "Notifications", calendar = "Calendar", clipboard = "Clipboard"
@@ -17,6 +18,8 @@ final class IslandState: ObservableObject {
     /// Files are being dragged over the closed island (Vault drop zone is showing).
     @Published var dropping = false
     var lastPage: Page?
+    private var lastRoute: Route = .now
+    private var closedAt = Date.distantPast
     var onExpandChange: ((Bool) -> Void)?
     var isTyping: (() -> Bool)?
 
@@ -28,7 +31,11 @@ final class IslandState: ObservableObject {
     func setExpanded(_ value: Bool) {
         guard value != expanded else { return }
         onExpandChange?(value)
-        if value { Haptics.bump(); route = .now }
+        if value {
+            Haptics.bump()
+            // Reopen where you left off, unless it's been a while.
+            route = Date().timeIntervalSince(closedAt) < 600 ? lastRoute : .now
+        } else { lastRoute = route; closedAt = Date() }
         withAnimation(Motion.morph) { expanded = value }
     }
 }
@@ -92,6 +99,10 @@ final class NotchPanel: NSPanel {
             self.resignKey()
         }
         fullscreenTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkFullscreen() }
+        // Backup for a missed hover exit (fast moves, resizing): close once the pointer has really left.
+        if ProcessInfo.processInfo.environment["NI_PIN"] == nil {
+            leaveTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.checkLeft() }
+        }
         if ProcessInfo.processInfo.environment["NI_DROP"] != nil {   // debug: show the Vault drop zone
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = self.dragEntered() }
             if let files = ProcessInfo.processInfo.environment["NI_DROP_FILES"] {
@@ -106,6 +117,18 @@ final class NotchPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true } // allow text fields / clicks
+
+    private var leaveTimer: Timer?
+    private var outsideTicks = 0
+    private func checkLeft() {
+        guard state.expanded, !state.dropping else { outsideTicks = 0; return }
+        let inside = frame.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+        let busy = state.isTyping?() == true || NSEvent.pressedMouseButtons != 0 || attachedSheet != nil
+            || (QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible)
+            || NSApp.windows.contains { $0.isVisible && $0.level == .popUpMenu }
+        outsideTicks = inside || busy ? 0 : outsideTicks + 1
+        if outsideTicks >= 3 { outsideTicks = 0; state.setExpanded(false) }
+    }
 
     private var lastWheel = Date.distantPast
 

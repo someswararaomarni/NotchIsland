@@ -218,11 +218,18 @@ final class NotificationStore: ObservableObject {
                     thread = find("thre", in: plist) ?? ""
                     if let req = (plist as? [String: Any])?["req"] as? [String: Any] {
                         let atts = (req["atta"] as? [[String: Any]] ?? []).compactMap { $0["pat"] as? String }
-                        if let first = atts.first { image = first }
-                        if atts.count > 1 { media = atts[1] }
                         message = ((req["unct"] as? String) ?? "").contains("Messaging")
-                        // Messaging apps (WhatsApp) pass the sender's photo through the system image proxy instead.
-                        if image.isEmpty, let ctx = req["uncc"] as? Data { image = proxiedImage(ctx) ?? "" }
+                        // Messaging apps (WhatsApp) pass the sender's photo through the system image proxy;
+                        // then every attachment is the message's own media (sticker, photo), never the avatar.
+                        if let ctx = req["uncc"] as? Data, let p = proxiedImage(ctx) {
+                            image = p
+                            media = atts.first ?? ""
+                        } else if message || req["uncc"] != nil {
+                            if atts.count > 1 { image = atts[0]; media = atts[1] } else { media = atts.first ?? "" }
+                        } else {
+                            if let first = atts.first { image = first }
+                            if atts.count > 1 { media = atts[1] }
+                        }
                     }
                 }
             }

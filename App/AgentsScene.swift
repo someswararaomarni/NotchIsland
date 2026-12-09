@@ -4,6 +4,8 @@ import SwiftUI
 struct AIPage: View {
     @ObservedObject var u = AIUsage.shared
     @ObservedObject var plan = PlanLimits.shared
+    @ObservedObject var codex = CodexLimits.shared
+    @AppStorage("limitsShowCodex") private var showCodex = false
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject var log = ApprovalLog.shared
     private let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
@@ -84,10 +86,37 @@ struct AIPage: View {
     // MARK: Limits
 
     private var limitsCard: some View {
+        HStack(spacing: 8) {
+            limitsBody
+            // Claude ⇄ Codex, only when Codex has limits to show.
+            if codex.available {
+                Button { Haptics.tick(); withAnimation(Motion.content) { showCodex.toggle() } } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.left.arrow.right").font(.system(size: 8, weight: .bold))
+                        Text(showCodex ? "Codex" : "Claude").font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 34, height: 34)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .help(showCodex ? "Showing Codex limits: click for Claude" : "Showing Claude limits: click for Codex")
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AuroraCard())
+    }
+
+    @ViewBuilder private var limitsBody: some View {
         HStack(spacing: 10) {
-            if plan.enabled, plan.five != nil || plan.seven != nil {
+            if showCodex, codex.available {
+                if let p = codex.primary { limit(.init(percent: p.percent, resetsAt: p.resetsAt), CodexLimits.name(p), .white) }
+                if let s = codex.secondary { limit(.init(percent: s.percent, resetsAt: s.resetsAt), CodexLimits.name(s), .white) }
+                if codex.secondary == nil { Spacer(minLength: 0) }
+            } else if plan.enabled, plan.five != nil || plan.seven != nil {
                 limit(plan.five, "5 hours", claude)
-                limit(plan.seven, "Weekly", .white)
+                limit(plan.seven, "Week", .white)
             } else if plan.enabled {
                 VStack(alignment: .leading, spacing: 1) {
                     cap("Plan limits")
@@ -104,31 +133,29 @@ struct AIPage: View {
                 Button("Show") { plan.enabled = true }.buttonStyle(HorizonButton())
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AuroraCard())
     }
 
     static func shortReset(_ d: Date?) -> String {
         guard let d else { return "" }
         let m = Int(d.timeIntervalSinceNow / 60)
         if m <= 0 { return "resetting" }
-        if m < 60 { return "in \(m)m" }
-        if m < 1440 { return "in \(m / 60)h \(m % 60)m" }
-        return "in \(m / 1440)d \((m % 1440) / 60)h"
+        if m < 60 { return "\(m)m" }
+        if m < 1440 { return "\(m / 60)h \(m % 60)m" }
+        return "\(m / 1440)d \((m % 1440) / 60)h"
     }
 
     private func limit(_ w: PlanLimits.Window?, _ title: String, _ c: Color) -> some View {
         let p = (w?.percent ?? 0) / 100
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             ZStack {
-                Circle().stroke(.white.opacity(0.12), lineWidth: 4)
-                Circle().trim(from: 0, to: p).stroke(c, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
-                Text(w.map { "\(Int($0.percent.rounded()))%" } ?? "–").font(.system(size: 10.5, weight: .semibold)).monospacedDigit()
+                Circle().stroke(.white.opacity(0.12), lineWidth: 3.5)
+                Circle().trim(from: 0, to: p).stroke(c, style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).rotationEffect(.degrees(-90))
+                Text(w.map { "\(Int($0.percent.rounded()))%" } ?? "–").font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
             }
-            .frame(width: 40, height: 40)
+            .frame(width: 34, height: 34)
+            .modifier(NearLimitPulse(on: (w?.percent ?? 0) >= 90, color: c))
             VStack(alignment: .leading, spacing: 1) {
-                cap(title)
+                cap(title).lineLimit(1).minimumScaleFactor(0.7)
                 Text(Self.shortReset(w?.resetsAt)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
@@ -336,5 +363,19 @@ private struct AuroraCard: View {
         RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(red: 0.04, green: 0.05, blue: 0.09).opacity(0.42))
             .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.ultraThinMaterial).opacity(0.35))
             .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+    }
+}
+
+
+/// The limit ring breathes once usage passes 90%.
+private struct NearLimitPulse: ViewModifier {
+    let on: Bool
+    let color: Color
+    @State private var up = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(on && up ? 1.06 : 1)
+            .shadow(color: color.opacity(on ? (up ? 0.8 : 0.25) : 0), radius: on ? (up ? 10 : 4) : 0)
+            .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { up = true } }
     }
 }

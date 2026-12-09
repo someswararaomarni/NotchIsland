@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Feedback.play(.needsYou)
             island.state.focusedActivity = activity.id
             island.state.setExpanded(true)
+            island.state.route = .now
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 if !(island.panel.frame.contains(NSEvent.mouseLocation)) { island.state.setExpanded(false) }
             }
