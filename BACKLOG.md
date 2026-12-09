@@ -16,7 +16,8 @@ Last updated: 8 Dec 2026 (after 1.4.1)
 - **Claude approvals answered in the terminal**: the card closes when Claude hangs up the request; assumes Claude cancels the hook when you answer there. Confirm in a real session.
 - **Quick-reason guidance**: Claude decides how to act on it; confirm it keeps working after "Explain first", "Not now" etc.
 - **Plan-limit percentages**: built (opt-in in Settings › Claude plan limits). Not yet confirmed: the usage endpoint's answer format and the Keychain item name were not verified on the dev Mac.
-- **Codex limits**: parse `rate_limits` from `~/.codex/sessions` (Codex not installed on dev Mac).
+- **Codex CLI approvals**: tested end to end with real `codex exec` runs (Allow → command ran; "Not now" → Codex skipped it and finished the task). Still to test: answering in Codex's own terminal (card should close) and the island icon (shows the launching app's icon).
+- **Codex limits**: parse rate limits from Codex's session data (not done).
 - **Scrolling capture**: `App/ScrollCapture.swift` exists, not wired in (on hold).
 - **Light mode**: removed; some views still have hard-coded white text if it ever returns.
 - **Battery temperature**: not exposed by this Mac's battery; skipped.
