@@ -478,7 +478,8 @@ struct GlowPill: ButtonStyle {
             .foregroundStyle(Color(red: 0.16, green: 0.07, blue: 0.02))
             .padding(.horizontal, 14).frame(height: 26)
             .background(
-                Capsule().fill(LinearGradient(colors: [color.mix(with: .white, by: 0.25), color], startPoint: .top, endPoint: .bottom))
+                Capsule().fill(color)
+                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.28), .clear], startPoint: .top, endPoint: .bottom)))
                     .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 1))
             )
             .shadow(color: color.opacity(configuration.isPressed ? 0.2 : 0.45), radius: 9, y: 4)
