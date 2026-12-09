@@ -33,6 +33,7 @@ extension View {
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: 0.22), .init(color: .black, location: 0.42)],
                                          startPoint: .top, endPoint: .bottom))
                     .position(x: g.size.width / 2, y: g.size.height / 2 - 12)
+                    .allowsHitTesting(false)   // it reaches under the page header: never block the back button
             }
         }
     }
@@ -76,9 +77,11 @@ struct SolarScene: View {
                 Canvas { g, size in draw(&g, size, ctx.date) }
             }
             .bleedIntoIsland()
+            .contentShape(Rectangle())
             .onContinuousHover { phase in
                 switch phase {
-                case .active(let p):
+                case .active(let q):
+                    let p = CGPoint(x: q.x + 30, y: q.y + 64)   // page → canvas coordinates
                     mouse = p
                     hoverID = orbits.hits.first(where: { hypot($0.p.x - p.x, $0.p.y - p.y) < max(12, $0.r + 5) })?.id ?? hoverID.flatMap { id in
                         orbits.hits.contains(where: { $0.id == id && hypot($0.p.x - p.x, $0.p.y - p.y) < 40 }) ? id : nil }
