@@ -291,12 +291,18 @@ struct SystemPage: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            switch SystemView(rawValue: mode) ?? .solar {
-            case .solar: SolarScene().transition(.opacity)
-            case .weather: WeatherScene().transition(.opacity)
+            if m.battery.present && m.battery.onAC {
+                // Plugged in: the charging scene takes over until you unplug.
+                ChargingScene().transition(.opacity)
+            } else {
+                switch SystemView(rawValue: mode) ?? .solar {
+                case .solar: SolarScene().transition(.opacity)
+                case .weather: WeatherScene().transition(.opacity)
+                }
+                SystemSwitcher(mode: $mode).padding(.top, 6).padding(.trailing, 8)
             }
-            SystemSwitcher(mode: $mode).padding(.top, 6).padding(.trailing, 8)
         }
+        .animation(.easeInOut(duration: 0.6), value: m.battery.onAC)
         .onAppear { m.watch() }
         .onDisappear { m.unwatch() }
     }
