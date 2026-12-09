@@ -392,26 +392,23 @@ struct AgentCard: View {
         HStack(spacing: 8) {
             if let b = activity.appBundleID {
                 Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
-                    Label(activity.needsInput ? "Answer in terminal" : "Open", systemImage: "terminal")
+                    Text(activity.needsInput ? "Answer in terminal" : "Open")
                 }
-                .buttonStyle(PillButtonStyle(fill: activity.needsInput ? Theme.orange : accent, height: 26))
+                .buttonStyle(A1Pill(fill: activity.needsInput ? Theme.orange : state.1, ink: Color(red: 0.1, green: 0.05, blue: 0.02)))
             }
-            Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
-                .buttonStyle(SecondaryButtonStyle())
+            Button { ActivityCenter.shared.remove(activity.id) } label: { Text("Dismiss") }
+                .buttonStyle(A1Pill(fill: Color.white.opacity(0.1), ink: Theme.ink))
             Spacer()
-            if let f = PlanLimits.shared.five {
-                HStack(spacing: 5) {
-                    Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 10))
-                    Text("5h \(Int(f.percent.rounded()))%" + (f.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
-                }
-                .font(.system(size: 10.5, weight: .medium)).foregroundStyle(PlanLimits.color(f.percent))
-            } else if let r = usage.snap.resetsAt {
-                HStack(spacing: 5) {
-                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 10))
+            Group {
+                if let f = PlanLimits.shared.five {
+                    Text("\(Int(f.percent.rounded()))% of 5h limit" + (f.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
+                        .foregroundStyle(f.percent >= 90 ? PlanLimits.color(f.percent) : Theme.ink3)
+                } else if let r = usage.snap.resetsAt {
                     Text("\(AIUsage.fmt(usage.snap.windowTokens)) this window · resets \(r.formatted(date: .omitted, time: .shortened))")
+                        .foregroundStyle(Theme.ink3)
                 }
-                .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink3)
             }
+            .font(.system(size: 11)).lineLimit(1)
         }
         .onAppear { usage.watch() }
         .onDisappear { usage.unwatch() }
@@ -426,6 +423,21 @@ struct AgentCard: View {
         if s.hasPrefix("web") { return "globe" }
         if s.hasPrefix("task") || s.hasPrefix("agent") { return "person.2" }
         return "sparkle"
+    }
+}
+
+/// A1 buttons: small, quiet pills with no icons.
+struct A1Pill: ButtonStyle {
+    var fill: Color
+    var ink: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(ink)
+            .padding(.horizontal, 13).frame(height: 26)
+            .background(Capsule().fill(fill))
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .contentShape(Capsule())
     }
 }
 
