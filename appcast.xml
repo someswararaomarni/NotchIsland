@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.3</title>
+      <pubDate>Wed, 09 Dec 2026 16:40:17 +0000</pubDate>
+      <sparkle:version>202612092208</sparkle:version>
+      <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.3</h3><ul><li>Your next meeting and the weather on the closed island, with a Join button 2 minutes before a call.</li><li>A new meeting card with a countdown ring in the calendar&apos;s colour; Google events open in Google Calendar.</li><li>A charging scene in System: sparks spiral over a dawn sky as the battery fills.</li><li>A new companion every day: puppy, bird, robot and panda join the cat.</li><li>WhatsApp group chats show the group&apos;s name, with who said what.</li><li>Fixes: completed events no longer show as next, and Appearance settings are no longer cut off.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.3/NotchIsland-1.4.3.zip" type="application/octet-stream" sparkle:edSignature="xfwlikEHw+eP7I8pqh63x6XL/PrSe76f7EZv3Fl+SUC2IEQqpsJC9x761omF0GQ2T/rmeR5Xj0Ej3FSswfNXAw==" length="6641809" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.2</title>
       <pubDate>Wed, 09 Dec 2026 15:02:19 +0000</pubDate>
       <sparkle:version>202612092031</sparkle:version>
