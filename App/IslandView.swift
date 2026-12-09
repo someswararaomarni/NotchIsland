@@ -1823,7 +1823,7 @@ struct FeedRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: quiet ? .center : .top, spacing: 10) {
+            HStack(alignment: quiet && !open ? .center : .top, spacing: 10) {
                 if quiet {
                     Circle().fill(Color(red: 0.04, green: 0.52, blue: 1)).frame(width: 6, height: 6).opacity(unread ? 1 : 0)
                 }
@@ -1843,6 +1843,8 @@ struct FeedRow: View {
                                 if items.count > 1 {
                                     Text("\(items.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink)
                                         .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Color.white.opacity(0.14)))
+                                    Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Theme.ink3)
+                                        .rotationEffect(.degrees(open ? 180 : 0))
                                 }
                             }
                         } else {
@@ -1880,9 +1882,33 @@ struct FeedRow: View {
                         .padding(.top, 4)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
-                    if !open && quiet {
-                        Text(items.prefix(3).map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
+                    if quiet && !open {
+                        // Latest few, in the order they arrived.
+                        Text(items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
                             .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
+                    } else if quiet {
+                        // Expanded: the whole conversation, oldest first, like a chat.
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(Array(items.reversed().enumerated()), id: \.element.id) { i, n in
+                                let older = Array(items.reversed())
+                                let showSender = !n.subtitle.isEmpty && !n.body.isEmpty && (i == 0 || older[i - 1].subtitle != n.subtitle)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if showSender { Text(n.subtitle).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ink2) }
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text(n.body.isEmpty ? n.subtitle : n.body).font(.system(size: 12)).foregroundStyle(Theme.ink)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        Spacer(minLength: 6)
+                                        Text(n.date, style: .time).font(.system(size: 10)).foregroundStyle(Theme.ink3)
+                                    }
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
+                                .contentShape(Rectangle())
+                                .onTapGesture { store.open(n) }
+                            }
+                        }
+                        .padding(.top, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                     } else if !open {
                         (Text(items[0].body.isEmpty ? items[0].subtitle : items[0].body).foregroundStyle(Theme.ink2)
                          + Text(items.count > 1 ? "  +\(items.count - 1) more" : "").foregroundStyle(Theme.ink).fontWeight(.semibold))
