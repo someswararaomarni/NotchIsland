@@ -858,7 +858,7 @@ struct ToolTile {
             return ToolTile(icon: "bell.fill", color: Theme.red, title: "Notifications",
                             sub: notes.total == 0 ? "All clear" : "\(notes.total) new")
         case .calendar:
-            let next = cal.events.first(where: { $0.endDate > Date() }).map { "\(Relative.until($0.startDate)) · \($0.title ?? "")" }
+            let next = cal.events.first(where: { $0.endDate > Date() && !cal.isDone($0) }).map { "\(Relative.until($0.startDate)) · \($0.title ?? "")" }
             return ToolTile(icon: "calendar", color: Color(red: 0.04, green: 0.52, blue: 1), title: "Calendar",
                             sub: !cal.calendarAccess ? "Tap to connect" : (next ?? "Nothing upcoming"))
         case .screenshots:
@@ -969,7 +969,7 @@ struct ToolTileView: View {
     @ObservedObject private var shots = ScreenshotStore.shared
     @ObservedObject private var cal = CalendarStore.shared
 
-    private var nextEvent: EKEvent? { cal.events.first { $0.endDate > Date() } }
+    private var nextEvent: EKEvent? { cal.events.first { $0.endDate > Date() && !cal.isDone($0) } }
 
     /// H9: a real picture behind the card when there is one.
     @ViewBuilder private var picture: some View {

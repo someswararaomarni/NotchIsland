@@ -99,11 +99,14 @@ final class CalendarStore: ObservableObject {
 
     /// Hides the event from the island (it stays in the calendar).
     func markDone(_ e: EKEvent) {
+        objectWillChange.send()                       // the Hub card and closed island refresh at once
         doneEvents.insert(Self.key(e))
+        ActivityCenter.shared.remove(Self.rid(e))     // and its meeting reminder goes away
         UserDefaults.standard.set(Array(doneEvents.suffix(500)), forKey: "doneEvents")
         Haptics.tick()
     }
     func undoDone(_ e: EKEvent) {
+        objectWillChange.send()
         doneEvents.remove(Self.key(e))
         UserDefaults.standard.set(Array(doneEvents), forKey: "doneEvents")
     }
