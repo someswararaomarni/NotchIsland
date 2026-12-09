@@ -270,7 +270,8 @@ final class NotchPanel: NSPanel {
     private func resize(expanded: Bool) {
         // Keep the window at expanded size while open; shrink after the collapse animation.
         let size = expanded ? CGSize(width: NotchGeometry.expandedSize.width, height: NotchGeometry.expandedSize.height + IslandView.liveStripHeight)
-                            : CGSize(width: geometry.collapsedSize.width + 90, height: geometry.collapsedSize.height)
+                            : CGSize(width: geometry.collapsedSize.width + 90 + (Appearance.shared.style == .mix ? 180 : 0),
+                                     height: geometry.collapsedSize.height + (Appearance.shared.style == .mix ? Mix.tickerHeight : 0))
         let sf = geometry.screen.frame
         let frame = NSRect(x: sf.midX - size.width / 2, y: sf.maxY - size.height,
                            width: size.width, height: size.height)
