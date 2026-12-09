@@ -276,6 +276,21 @@ final class CalendarStore: ObservableObject {
         Haptics.tick()
     }
 
+    /// Opens an event where it lives: Google Calendar (web, that day, that account) for Google events, else Apple Calendar.
+    static func open(_ e: EKEvent) {
+        let src = e.calendar.source
+        let title = src?.title ?? ""
+        let isGoogle = title.lowercased().contains("google") || title.lowercased().hasSuffix("gmail.com")
+            || (src?.sourceIdentifier.lowercased().contains("google") ?? false)
+        if isGoogle {
+            let c = Calendar.current.dateComponents([.year, .month, .day], from: e.startDate)
+            var u = URLComponents(string: "https://calendar.google.com/calendar/r/day/\(c.year!)/\(c.month!)/\(c.day!)")!
+            if title.contains("@") { u.queryItems = [.init(name: "authuser", value: title)] }   // the right account when signed in to several
+            if let url = u.url { NSWorkspace.shared.open(url); return }
+        }
+        openCalendarApp()
+    }
+
     static func openCalendarApp() {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())

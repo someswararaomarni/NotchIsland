@@ -8,6 +8,10 @@ struct MeetingCard: View {
     let event: EKEvent
 
     private var tint: Color { Color(cgColor: event.calendar.cgColor) }
+    private var isGoogle: Bool {
+        let t = event.calendar.source?.title.lowercased() ?? ""
+        return t.contains("google") || t.hasSuffix("gmail.com")
+    }
     private var link: URL? { CalendarStore.joinURL(event) }
     private var service: String? {
         guard let h = link?.host?.lowercased() else { return nil }
@@ -105,7 +109,7 @@ struct MeetingCard: View {
                 Button { NSWorkspace.shared.open(link) } label: { Label("Join", systemImage: "video.fill") }
                     .buttonStyle(GlowPill(color: Theme.green))
             } else {
-                Button { CalendarStore.openCalendarApp() } label: { Text("Open in Calendar") }
+                Button { CalendarStore.open(event) } label: { Text(isGoogle ? "Open in Google Calendar" : "Open in Calendar") }
                     .buttonStyle(GlowPill(color: tint))
             }
             Button { CalendarStore.shared.snooze(activity.id) } label: { Text("Snooze 5m") }

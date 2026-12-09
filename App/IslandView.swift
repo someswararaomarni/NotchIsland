@@ -585,7 +585,7 @@ struct ActivityCard: View {
                             .buttonStyle(PillButtonStyle(fill: Theme.green, fg: .black, height: 26))
                     }
                     if activity.id.hasPrefix(CalendarStore.reminderPrefix) {
-                        Button { CalendarStore.openCalendarApp() } label: { Label("Calendar", systemImage: "calendar") }
+                        Button { if let e = CalendarStore.shared.event(forActivity: activity.id) { CalendarStore.open(e) } else { CalendarStore.openCalendarApp() } } label: { Label("Calendar", systemImage: "calendar") }
                             .buttonStyle(SecondaryButtonStyle())
                         Button { CalendarStore.shared.snooze(activity.id) } label: { Label("Snooze 5m", systemImage: "zzz") }
                             .buttonStyle(SecondaryButtonStyle())
