@@ -12,6 +12,15 @@ struct NotificationItem: Identifiable, Hashable {
     var thread: String = ""   // conversation: the app's thread id, else the title (WhatsApp: chat name)
     var imagePath: String = ""  // picture the app attached (WhatsApp: the sender's photo)
     var isMessage = false       // the app marked it as a message from a person
+    var mediaPath: String = ""  // a second attachment: the photo or sticker itself
+    var seq: Int = 0            // delivery order (record id) to break ties between same-second messages
+
+    /// WhatsApp says "Sticker", "Photo", "GIF"… (often with an emoji) when the message is media.
+    var mediaKind: String? {
+        let b = body.lowercased()
+        for k in ["sticker", "photo", "gif", "video", "voice message", "audio", "document"] where b.contains(k) && b.count < 40 { return k }
+        return nil
+    }
 
     var chatKey: String { thread.isEmpty ? title : thread }
 }
@@ -125,7 +134,7 @@ final class NotificationStore: ObservableObject {
             let all = (system + localItems).filter { !hiddenIDs.contains($0.id) }
             var byApp: [String: [NotificationItem]] = [:]
             for n in all { byApp[n.bundle, default: []].append(n) }
-            let groups = byApp.map { NotificationGroup(bundle: $0.key, items: $0.value.sorted { $0.date > $1.date }) }
+            let groups = byApp.map { NotificationGroup(bundle: $0.key, items: $0.value.sorted { abs($0.date.timeIntervalSince($1.date)) < 1 ? $0.seq > $1.seq : $0.date > $1.date }) }
                 .sorted { $0.latest > $1.latest }
             DispatchQueue.main.async {
                 self.needsAccess = denied
@@ -155,7 +164,7 @@ final class NotificationStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let rec = sqlite3_column_int64(stmt, 0)
             let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "unknown"
-            var title = "", subtitle = "", body = "", thread = "", image = "", message = false
+            var title = "", subtitle = "", body = "", thread = "", image = "", media = "", message = false
             if let blob = sqlite3_column_blob(stmt, 2) {
                 let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 2)))
                 if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
@@ -164,7 +173,9 @@ final class NotificationStore: ObservableObject {
                     body = find("body", in: plist) ?? ""
                     thread = find("thre", in: plist) ?? ""
                     if let req = (plist as? [String: Any])?["req"] as? [String: Any] {
-                        if let att = (req["atta"] as? [[String: Any]])?.first, let path = att["pat"] as? String { image = path }
+                        let atts = (req["atta"] as? [[String: Any]] ?? []).compactMap { $0["pat"] as? String }
+                        if let first = atts.first { image = first }
+                        if atts.count > 1 { media = atts[1] }
                         message = ((req["unct"] as? String) ?? "").contains("Messaging")
                     }
                 }
@@ -174,7 +185,7 @@ final class NotificationStore: ObservableObject {
             // rec_id alone is reused by macOS after notifications are cleared, so add the delivery time.
             out.append(NotificationItem(id: "sys-\(rec)-\(Int(date.timeIntervalSinceReferenceDate))", bundle: bundle, title: title,
                                         subtitle: subtitle, body: body, date: date, thread: thread,
-                                        imagePath: image, isMessage: message))
+                                        imagePath: image, isMessage: message, mediaPath: media, seq: Int(rec)))
         }
         return (out, false)
     }

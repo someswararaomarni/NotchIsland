@@ -1856,8 +1856,8 @@ struct FeedRow: View {
                         if let s = sent {
                             Text(s).font(Theme.sm(.semibold)).foregroundStyle(Theme.green).transition(.opacity)
                         } else if hover || replying {
-                            rowButton("Reply", quiet ? nil : "arrowshape.turn.up.left.fill", primary: quiet) { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } }
-                            rowButton("Open", nil) { store.open(items[0]) }
+                            if !quiet { rowButton("Reply", "arrowshape.turn.up.left.fill") { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } } }
+                            rowButton("Open", nil, primary: quiet) { store.open(items[0]) }
                             rowButton(nil, "xmark") { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } }
                                 .help("Clear")
                         } else {
@@ -1887,25 +1887,20 @@ struct FeedRow: View {
                         Text(items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
                             .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
                     } else if quiet {
-                        // Expanded: the whole conversation, oldest first, like a chat.
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(Array(items.reversed().enumerated()), id: \.element.id) { i, n in
-                                let older = Array(items.reversed())
-                                let showSender = !n.subtitle.isEmpty && !n.body.isEmpty && (i == 0 || older[i - 1].subtitle != n.subtitle)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    if showSender { Text(n.subtitle).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ink2) }
-                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                        Text(n.body.isEmpty ? n.subtitle : n.body).font(.system(size: 12)).foregroundStyle(Theme.ink)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        Spacer(minLength: 6)
-                                        Text(n.date, style: .time).font(.system(size: 10)).foregroundStyle(Theme.ink3)
-                                    }
+                        // Expanded (E2): chat bubbles, oldest first; joined runs per sender, name above the first.
+                        let older = Array(items.reversed())
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(older.enumerated()), id: \.element.id) { i, n in
+                                let prevSame = i > 0 && older[i - 1].subtitle == n.subtitle
+                                let nextSame = i < older.count - 1 && older[i + 1].subtitle == n.subtitle
+                                if !n.subtitle.isEmpty, !n.body.isEmpty, !prevSame {
+                                    Text(n.subtitle).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ink2)
+                                        .padding(.leading, 6).padding(.top, i == 0 ? 0 : 4)
                                 }
-                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
-                                .contentShape(Rectangle())
-                                .onTapGesture { store.open(n) }
+                                ChatBubble(item: n, first: !prevSame, last: !nextSame)
+                                    .onTapGesture { store.open(n) }
                             }
+                            Text(older.last?.date ?? Date(), style: .time).font(.system(size: 10)).foregroundStyle(Theme.ink3).padding(.leading, 6)
                         }
                         .padding(.top, 4)
                         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -2117,6 +2112,52 @@ struct LoginItemRow: View {
                 self.error = error.localizedDescription
                 on = SMAppService.mainApp.status == .enabled
             }
+        }
+    }
+}
+
+/// One message as a grey bubble sized to its text; stickers and photos show the picture when the app attached it.
+struct ChatBubble: View {
+    let item: NotificationItem
+    var first = true
+    var last = true
+    var body: some View {
+        let text = item.body.isEmpty ? item.subtitle : item.body
+        Group {
+            if let img = NotificationStore.image(at: item.mediaPath) {
+                Image(nsImage: img).resizable().scaledToFit()
+                    .frame(maxWidth: item.mediaKind == "sticker" ? 84 : 150, maxHeight: item.mediaKind == "sticker" ? 84 : 110)
+                    .clipShape(RoundedRectangle(cornerRadius: item.mediaKind == "sticker" ? 0 : 12, style: .continuous))
+            } else if let k = item.mediaKind {
+                HStack(spacing: 5) {
+                    Image(systemName: icon(k)).font(.system(size: 11, weight: .semibold))
+                    Text(text).font(.system(size: 12.5))
+                }
+                .foregroundStyle(Theme.ink2)
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .background(shape.fill(Color(white: 0.15)))
+            } else {
+                Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11).padding(.vertical, 5)
+                    .background(shape.fill(Color(white: 0.15)))
+            }
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: first ? 15 : 5, bottomLeadingRadius: last ? 15 : 5,
+                               bottomTrailingRadius: 15, topTrailingRadius: 15, style: .continuous)
+    }
+    private func icon(_ k: String) -> String {
+        switch k {
+        case "sticker": return "face.smiling"
+        case "photo": return "photo"
+        case "gif": return "play.square"
+        case "video": return "video"
+        case "voice message", "audio": return "waveform"
+        default: return "doc"
         }
     }
 }
