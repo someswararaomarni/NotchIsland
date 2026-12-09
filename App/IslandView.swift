@@ -191,14 +191,7 @@ struct IslandView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
-                if splitSecond != nil { Color.clear.frame(width: Mix.bubble, height: 1) }   // keeps the island centred
-                island
-                if let b = splitSecond {
-                    SplitBubble(activity: b).transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
-                }
-            }
-            .animation(Motion.morph, value: splitSecond?.id)
+            island
                 // Full screen (video, slides, games): the closed island vanishes; hovering the top edge still opens it.
                 .opacity(state.fullscreen && !state.expanded && !state.dropping ? 0.001 : 1)
                 .animation(.easeInOut(duration: 0.25), value: state.fullscreen)
@@ -210,25 +203,6 @@ struct IslandView: View {
     }
 
     static let liveStripHeight: CGFloat = 38
-    @ObservedObject private var ticker = TickerFeed.shared
-
-    /// Mix: the second live thing gets its own bubble while the island is closed.
-    private var splitSecond: LiveActivity? {
-        guard appearance.style == .mix, !state.expanded, !state.dropping else { return nil }
-        let a = live.sorted
-        return a.count > 1 ? a[1] : nil
-    }
-    private var tickerOn: Bool { appearance.style == .mix && !state.expanded && !state.dropping && ticker.text != nil }
-    /// Mix: the shape follows the content.
-    private var openRadius: CGFloat {
-        guard appearance.style == .mix else { return 28 }
-        switch state.route {
-        case .detail(.focus): return 46
-        case .detail(.music): return 36
-        case .now: return live.top?.needsInput == true ? 24 : 34
-        default: return 30
-        }
-    }
 
     private var size: CGSize {
         if state.dropping && !state.expanded { return CGSize(width: 440, height: geometry.notchHeight + 96) }
@@ -239,7 +213,7 @@ struct IslandView: View {
         }
         // Room for a name + status on each side when something is active (design A pill).
         let extra: CGFloat = (isActive ? 110 : 0) + (Companion.shared.enabled ? (isActive ? 44 : 64) : 0)
-        return CGSize(width: geometry.collapsedSize.width + extra, height: geometry.notchHeight + (tickerOn ? Mix.tickerHeight : 0))
+        return CGSize(width: geometry.collapsedSize.width + extra, height: geometry.notchHeight)
     }
 
     /// Colour of the soft glow: whatever is most important right now.
@@ -259,11 +233,8 @@ struct IslandView: View {
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)),
                         removal: .opacity.animation(.easeOut(duration: 0.12))))
             } else {
-                VStack(spacing: 0) {
-                    CompactView(notchWidth: geometry.notchWidth, artNS: artNS, hideSecond: splitSecond != nil)
-                        .frame(height: geometry.notchHeight)
-                    if tickerOn { TickerLine() }
-                }
+                CompactView(notchWidth: geometry.notchWidth, artNS: artNS)
+                    .frame(height: geometry.notchHeight)
                     .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.2).delay(0.15)),
                                             removal: .opacity.animation(.easeOut(duration: 0.08))))
             }
@@ -272,12 +243,6 @@ struct IslandView: View {
         .background {
             ZStack {
                 Color.black
-                if appearance.style == .mix && !state.expanded && music.playing {
-                    // Album skin, closed: the wings glow with the cover's colour.
-                    LinearGradient(colors: [tint.color.opacity(0.32), .clear, .clear, tint.color.opacity(0.22)],
-                                   startPoint: .leading, endPoint: .trailing)
-                }
-                if state.expanded && appearance.style == .mix { AlbumSkin() }
                 if state.expanded {
                     // Frosted glass with the adaptive tint washing up from the bottom edge.
                     if appearance.surface == .frosted {
@@ -294,8 +259,8 @@ struct IslandView: View {
                 }
             }
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? openRadius : (tickerOn ? 18 : 14),
-                                          bottomTrailingRadius: state.expanded ? openRadius : (tickerOn ? 18 : 14),
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 14,
+                                          bottomTrailingRadius: state.expanded ? 28 : 14,
                                           style: .continuous))
         .overlay(alignment: .bottom) {
             // Design C: a glowing accent line along the bottom edge (open island always; closed when active).
@@ -309,11 +274,6 @@ struct IslandView: View {
                     .padding(.bottom, 0.5)
                     .allowsHitTesting(false)
                     .transition(.opacity)
-            }
-        }
-        .background(alignment: .bottom) {
-            if appearance.style == .mix && state.expanded && live.sorted.count > 1 {
-                StackPeek(count: live.sorted.count, width: size.width).offset(y: 22).transition(.opacity)
             }
         }
         .shadow(color: state.expanded ? .black.opacity(0.5)
@@ -349,7 +309,6 @@ struct IslandView: View {
 struct CompactView: View {
     let notchWidth: CGFloat
     var artNS: Namespace.ID
-    var hideSecond = false
     @ObservedObject var music = MusicController.shared
     @ObservedObject var awake = KeepAwake.shared
     @ObservedObject var vault = VaultStore.shared
@@ -387,7 +346,7 @@ struct CompactView: View {
                     PulseDot(color: Theme.orange)
                 } else if acts.isEmpty, pomo.isActive {
                     Text(pomo.clock).font(Theme.sm(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
-                } else if acts.count > 1 && !hideSecond {
+                } else if acts.count > 1 {
                     ActivityGlyph(activity: acts[1], size: 18)
                     if acts.count > 2 { Text("+\(acts.count - 2)").foregroundStyle(Theme.ink3) }
                 } else if music.playing {

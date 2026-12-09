@@ -12,8 +12,6 @@ final class Appearance: ObservableObject {
     @Published var textSize: TextSize { didSet { save(); bump() } }
     @Published var comfortable: Bool { didSet { save(); bump() } }
     enum Surface: String, CaseIterable { case glass = "Glass", frosted = "Frosted" }
-    enum Style: String, CaseIterable { case classic = "Classic", mix = "Mix" }
-    @Published var style: Style { didSet { UserDefaults.standard.set(style.rawValue, forKey: "uiStyle2"); bump() } }
     @Published var surface: Surface { didSet { UserDefaults.standard.set(surface.rawValue, forKey: "surface"); bump() } }
     /// Changes whenever anything visual changes, so the island rebuilds with the new tokens.
     @Published private(set) var revision = 0
@@ -26,7 +24,6 @@ final class Appearance: ObservableObject {
         mode = Mode(rawValue: d.string(forKey: "appearanceMode") ?? "") ?? .dark
         textSize = TextSize(rawValue: d.string(forKey: "textSize") ?? "") ?? .normal
         comfortable = d.bool(forKey: "comfortableSpacing")
-        style = Style(rawValue: d.string(forKey: "uiStyle2") ?? "") ?? .mix
         surface = Surface(rawValue: d.string(forKey: "surface") ?? "") ?? .frosted
         observer = NSApp?.observe(\.effectiveAppearance) { [weak self] _, _ in DispatchQueue.main.async { self?.refresh() } }
         refresh()
@@ -56,13 +53,6 @@ struct AppearanceRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Appearance").font(Theme.md(.semibold))
-            HStack(spacing: 6) {
-                Text("Style").font(Theme.sm()).foregroundStyle(Theme.ink2)
-                ForEach(Appearance.Style.allCases, id: \.self) { st in
-                    SelectPill(title: st.rawValue, selected: a.style == st) { Haptics.tick(); a.style = st }
-                }
-                Spacer()
-            }
             HStack(spacing: 6) {
                 Text("Surface").font(Theme.sm()).foregroundStyle(Theme.ink2)
                 ForEach(Appearance.Surface.allCases, id: \.self) { s in
