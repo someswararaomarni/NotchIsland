@@ -44,6 +44,15 @@ struct NotificationItem: Identifiable, Hashable {
         }
     }
 
+    /// The text without the emoji apps put in front ("☎️ Missed voice call", "📷 Photo") when we show our own glyph.
+    var glyphText: String {
+        let t = body.isEmpty ? subtitle : body
+        guard glyph != nil else { return t }
+        var u = Substring(t)
+        while let c = u.first, c.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x2000) }) || c == " " { u = u.dropFirst() }
+        return u.isEmpty ? t : String(u)
+    }
+
     var chatKey: String { thread.isEmpty ? title : thread }
 }
 

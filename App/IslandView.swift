@@ -1891,7 +1891,7 @@ struct FeedRow: View {
                         let g = items[0].glyph
                         HStack(spacing: 4) {
                             if let g { Image(systemName: g.symbol).font(.system(size: 10, weight: .semibold)) }
-                            Text(g != nil ? (items[0].body.isEmpty ? items[0].subtitle : items[0].body)
+                            Text(g != nil ? items[0].glyphText
                                  : items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
                                 .font(.system(size: 12)).lineLimit(1)
                         }
@@ -2141,7 +2141,7 @@ struct ChatBubble: View {
             } else if let g = item.glyph {
                 HStack(spacing: 5) {
                     Image(systemName: g.symbol).font(.system(size: 11, weight: .semibold))
-                    Text(text).font(.system(size: 12.5))
+                    Text(item.glyphText).font(.system(size: 12.5))
                 }
                 .foregroundStyle(g.missed ? Color(red: 1, green: 0.36, blue: 0.37) : Theme.ink2)
                 .padding(.horizontal, 11).padding(.vertical, 5)
