@@ -291,16 +291,15 @@ struct SystemPage: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            if m.battery.present && m.battery.onAC {
-                // Plugged in: the charging scene takes over until you unplug.
-                ChargingScene().transition(.opacity)
-            } else {
-                switch SystemView(rawValue: mode) ?? .solar {
-                case .solar: SolarScene().transition(.opacity)
-                case .weather: WeatherScene().transition(.opacity)
-                }
-                SystemSwitcher(mode: $mode).padding(.top, 6).padding(.trailing, 8)
+            let plugged = m.battery.present && m.battery.onAC
+            switch SystemView(rawValue: mode) ?? .solar {
+            case .solar: SolarScene().transition(.opacity)
+            case .weather: WeatherScene().transition(.opacity)
+            case .charging:
+                // Unplugged while on Charging: show Solar instead (the choice comes back when you plug in).
+                if plugged { ChargingScene().transition(.opacity) } else { SolarScene().transition(.opacity) }
             }
+            SystemSwitcher(mode: $mode, plugged: plugged).padding(.top, 6).padding(.trailing, 8)
         }
         .animation(.easeInOut(duration: 0.6), value: m.battery.onAC)
         .onAppear { m.watch() }

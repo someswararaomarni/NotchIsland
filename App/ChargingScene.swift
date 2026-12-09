@@ -44,14 +44,14 @@ struct ChargingScene: View {
                             .padding(.horizontal, 9).frame(height: 20)
                             .background(Capsule().fill(.white.opacity(0.12)))
                             .padding(.bottom, 6)
-                        Text("\(b.percent)%").font(.system(size: 40, weight: .heavy)).monospacedDigit()
+                        Text("\(b.percent)%").font(.system(size: 36, weight: .heavy)).monospacedDigit()
                             .contentTransition(.numericText()).animation(.easeOut, value: b.percent)
                         Text(headline).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.9))
                         if !state.1.isEmpty { Text(state.1).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                     }
                     .shadow(color: .black.opacity(0.5), radius: 8)
                 }
-                .padding(.top, 14).padding(.trailing, 6)
+                .padding(.top, 30).padding(.trailing, 6)
                 Spacer(minLength: 6)
                 HStack(spacing: 7) {
                     tile("Going in", watts > 0 ? "\(Int(watts.rounded())) W" : "—", bar: min(1, watts / Double(max(b.adapterWatts ?? 96, 1))),

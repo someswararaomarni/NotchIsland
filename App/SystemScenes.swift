@@ -1,16 +1,22 @@
 import SwiftUI
 
 /// System tab views: Solar system (Y5), Weather (Y9) and the original Details page.
-enum SystemView: String, CaseIterable { case solar = "Solar", weather = "Weather" }
+enum SystemView: String, CaseIterable { case solar = "Solar", weather = "Weather", charging = "Charging" }
 
 struct SystemSwitcher: View {
     @Binding var mode: String
+    var plugged = false
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(SystemView.allCases, id: \.self) { v in
+            // "Charging" is offered only while the Mac is plugged in.
+            ForEach(SystemView.allCases.filter { $0 != .charging || plugged }, id: \.self) { v in
                 let on = mode == v.rawValue
                 Button { Haptics.tick(); withAnimation(.easeInOut(duration: 0.2)) { mode = v.rawValue } } label: {
-                    Text(v.rawValue).font(.system(size: 10.5, weight: on ? .semibold : .medium))
+                    HStack(spacing: 3) {
+                        if v == .charging { Image(systemName: "bolt.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.green) }
+                        Text(v.rawValue)
+                    }
+                    .font(.system(size: 10.5, weight: on ? .semibold : .medium))
                         .foregroundStyle(on ? Color.white : Color.white.opacity(0.6))
                         .padding(.horizontal, 9).frame(height: 20)
                         .background(Capsule().fill(Color.white.opacity(on ? 0.2 : 0)))
