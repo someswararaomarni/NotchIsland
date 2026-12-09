@@ -254,16 +254,18 @@ struct AgentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if let p = activity.prompt, !p.isEmpty {
-                Text("“\(p)”").font(.system(size: 11.5 * Appearance.shared.textScale)).foregroundStyle(Theme.ink2).lineLimit(1)
-                    .padding(.top, 10)
-            }
+            // The prompt is the headline; what it's doing right now sits under it.
+            Text(headline)
+                .font(.system(size: 18 * Appearance.shared.textScale, weight: .semibold)).lineLimit(1)
+                .foregroundStyle(state.2 && !activity.needsInput ? Theme.ink.opacity(0.62) : Theme.ink)
+                .modifier(Shimmer(on: state.2 && !activity.needsInput))
+                .padding(.top, 16)
             if activity.needsInput, let d = activity.detail {
-                Label(d, systemImage: "bell.badge.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.orange).lineLimit(2)
-                    .padding(.top, 6)
+                Label(d, systemImage: "bell.badge.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.orange).lineLimit(2)
+                    .padding(.top, 7)
             } else {
-                nowLine.padding(.top, 4)
-                trail.padding(.top, 10)
+                nowLine.padding(.top, 7)
+                trail.padding(.top, 14)
             }
             Spacer(minLength: 0)
             footer
@@ -272,18 +274,27 @@ struct AgentCard: View {
         .background(alignment: .topLeading) { AmbientGlow(color: state.1, breathing: state.2) }
     }
 
-    /// What it's doing right now, big, with a shimmer while it works.
+    private var headline: String {
+        if let p = activity.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { return p }
+        return activity.finished ? (state.0 == "Done" ? "All done" : "Stopped") : "Working…"
+    }
+
+    /// What it's doing right now: a small line with a spinner under the prompt.
     private var nowLine: some View {
         let cur = activity.steps.last { $0.state == .current } ?? (activity.finished ? nil : activity.steps.last)
-        let text = activity.finished ? (state.0 == "Done" ? "All done" : "Stopped")
+        let text = activity.finished ? (state.0 == "Done" ? "Finished" : "Stopped")
             : cur.map { Self.doing($0.text) } ?? "Thinking…"
-        return Text(text)
-            .font(.system(size: 19 * Appearance.shared.textScale, weight: .semibold)).lineLimit(1)
-            .foregroundStyle(state.2 && !activity.needsInput ? Theme.ink.opacity(0.62) : Theme.ink)
-            .modifier(Shimmer(on: state.2 && !activity.needsInput))
-            .id(text)
-            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
-            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: text)
+        return HStack(spacing: 7) {
+            if activity.finished {
+                Image(systemName: state.0 == "Done" ? "checkmark.circle.fill" : "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(state.1)
+            } else {
+                ProgressView().controlSize(.mini).tint(state.1)
+            }
+            Text(text).font(.system(size: 12.5 * Appearance.shared.textScale, weight: .medium)).foregroundStyle(Theme.ink2).lineLimit(1)
+                .id(text)
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+        }
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: text)
     }
 
     /// Earlier steps as a quiet row of chips.
