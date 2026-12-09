@@ -294,7 +294,6 @@ struct SystemPage: View {
             switch SystemView(rawValue: mode) ?? .solar {
             case .solar: SolarScene().transition(.opacity)
             case .weather: WeatherScene().transition(.opacity)
-            case .details: details.padding(.top, 30).transition(.opacity)
             }
             SystemSwitcher(mode: $mode).padding(.top, 6).padding(.trailing, 8)
         }

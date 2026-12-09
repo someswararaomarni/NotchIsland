@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// System tab views: Solar system (Y5), Weather (Y9) and the original Details page.
-enum SystemView: String, CaseIterable { case solar = "Solar", weather = "Weather", details = "Details" }
+enum SystemView: String, CaseIterable { case solar = "Solar", weather = "Weather" }
 
 struct SystemSwitcher: View {
     @Binding var mode: String
@@ -21,6 +21,20 @@ struct SystemSwitcher: View {
         .padding(2)
         .background(Capsule().fill(.ultraThinMaterial).opacity(0.8))
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
+    }
+}
+
+/// Lets a scene fill the whole open island (behind the page padding and header) and melt into the black at the top.
+extension View {
+    func bleedIntoIsland() -> some View {
+        Color.clear.background(alignment: .center) {
+            GeometryReader { g in
+                self.frame(width: g.size.width + 60, height: g.size.height + 104)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: 0.22), .init(color: .black, location: 0.42)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .position(x: g.size.width / 2, y: g.size.height / 2 - 12)
+            }
+        }
     }
 }
 
@@ -61,6 +75,7 @@ struct SolarScene: View {
             TimelineView(.animation(minimumInterval: 1 / 40)) { ctx in
                 Canvas { g, size in draw(&g, size, ctx.date) }
             }
+            .bleedIntoIsland()
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let p):
@@ -97,7 +112,6 @@ struct SolarScene: View {
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var memBar: some View {
@@ -246,6 +260,7 @@ struct WeatherScene: View {
             TimelineView(.animation(minimumInterval: 1 / 40)) { ctx in
                 Canvas { g, size in draw(&g, size, ctx.date.timeIntervalSinceReferenceDate) }
             }
+            .bleedIntoIsland()
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 14) {
                     (Text("\(Int(m.cpu * 100))").font(.system(size: 58, weight: .thin))
@@ -272,7 +287,6 @@ struct WeatherScene: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 10)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func tile(_ icon: String, _ title: String, _ value: String, sub: String? = nil, bar: Double? = nil) -> some View {
