@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TourWindow.showIfNeeded()
         AudioLevels.shared.begin()
         CodexAppWatcher.shared.start()   // Codex tasks running in the ChatGPT app   // live music bars (only while music plays and screen-audio access is already granted)   // first launch → feature tour; after an update → What's new
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { AIUsage.shared.refresh() }   // warm the usage cache so the AI page opens with numbers
         // ⌥⌘N: open the island on the pointer's screen and give it keyboard focus (← → 1–7 Esc).
         HotKey.shared.onPress = { [weak self] in
             guard let island = self?.activeIsland else { return }

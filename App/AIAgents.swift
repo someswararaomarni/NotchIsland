@@ -247,36 +247,63 @@ final class AIUsage: ObservableObject {
 
     func refresh() {
         DispatchQueue.global(qos: .utility).async {
-            let s = Self.scan()
+            let s = Self.scanLock.withLock { Self.scan() }
             DispatchQueue.main.async { if s != self.snap || !self.loaded { self.snap = s }; self.loaded = true }
         }
     }
+
+    private struct Event { let date: Date; let tokens: Int; let project: String; let id: String; let model: String? }
+    /// Per-file cache: how far we've read and what we found, so each refresh only parses new lines.
+    private static var cache: [String: (offset: UInt64, events: [Event])] = [:]
+    private static let scanLock = NSLock()
 
     private static func scan() -> Snapshot {
         let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
         let weekAgo = Date().addingTimeInterval(-7 * 86400)
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        var events: [(Date, Int, String)] = []      // time, tokens, project
-        var seen = Set<String>()
-        var models: [String: Int] = [:]
-        let files = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])?.allObjects as? [URL] ?? [])
+        let files = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])?.allObjects as? [URL] ?? [])
             .filter { $0.pathExtension == "jsonl" && ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > weekAgo }
+        let usageKey = Data("\"usage\"".utf8), assistantKey = Data("\"assistant\"".utf8)
+        var live = Set<String>()
         for f in files {
-            // ~/.claude/projects/<-Users-me-Desktop-MyApp>/… → "MyApp"
+            live.insert(f.path)
+            let size = UInt64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            var entry = cache[f.path] ?? (0, [])
+            if size < entry.offset { entry = (0, []) }              // file was rewritten
+            guard size > entry.offset, let h = try? FileHandle(forReadingFrom: f) else { cache[f.path] = entry; continue }
+            try? h.seek(toOffset: entry.offset)
+            let data = (try? h.readToEnd()) ?? Data()
+            try? h.close()
+            guard let lastNL = data.lastIndex(of: 0x0A) else { cache[f.path] = entry; continue }   // wait for a complete line
             let rel = f.path.replacingOccurrences(of: root.path + "/", with: "")
             let folder = rel.components(separatedBy: "/").first ?? "?"
             let project = folder.components(separatedBy: "-").filter { !$0.isEmpty }.last ?? folder
-            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
-            for line in text.split(separator: "\n") where line.contains("\"usage\"") && line.contains("\"assistant\"") {
-                guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            var start = data.startIndex
+            while start <= lastNL {
+                let end = data[start...lastNL].firstIndex(of: 0x0A) ?? lastNL
+                let line = data[start..<end]
+                start = end + 1
+                guard line.range(of: usageKey) != nil, line.range(of: assistantKey) != nil,
+                      let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                       let msg = d["message"] as? [String: Any], let u = msg["usage"] as? [String: Any],
-                      let ts = (d["timestamp"] as? String).flatMap(iso.date) , ts > weekAgo else { continue }
-                let mid = (msg["id"] as? String) ?? (d["uuid"] as? String) ?? UUID().uuidString
-                guard seen.insert(mid).inserted else { continue }
+                      let ts = (d["timestamp"] as? String).flatMap(iso.date) else { continue }
                 let tokens = (u["input_tokens"] as? Int ?? 0) + (u["output_tokens"] as? Int ?? 0) + (u["cache_creation_input_tokens"] as? Int ?? 0)
-                events.append((ts, tokens, project))
-                if let m = msg["model"] as? String, !m.hasPrefix("<"), ts > Date().addingTimeInterval(-5 * 3600) { models[m, default: 0] += tokens }
+                let mid = (msg["id"] as? String) ?? (d["uuid"] as? String) ?? UUID().uuidString
+                entry.events.append(Event(date: ts, tokens: tokens, project: project, id: mid, model: msg["model"] as? String))
             }
+            entry.offset += UInt64(lastNL - data.startIndex + 1)
+            entry.events.removeAll { $0.date < weekAgo }
+            cache[f.path] = entry
+        }
+        cache = cache.filter { live.contains($0.key) }
+
+        var events: [(Date, Int, String)] = []
+        var seen = Set<String>()
+        var models: [String: Int] = [:]
+        for e in cache.values.flatMap(\.events) where e.date > weekAgo {
+            guard seen.insert(e.id).inserted else { continue }
+            events.append((e.date, e.tokens, e.project))
+            if let m = e.model, !m.hasPrefix("<"), e.date > Date().addingTimeInterval(-5 * 3600) { models[m, default: 0] += e.tokens }
         }
         events.sort { $0.0 < $1.0 }
         var s = Snapshot(); s.model = models.max { $0.value < $1.value }?.key

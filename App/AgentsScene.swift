@@ -89,8 +89,12 @@ struct AIPage: View {
                 limit(plan.five, "5 hours", claude)
                 limit(plan.seven, "Weekly", .white)
             } else if plan.enabled {
-                Text("Reading plan limits…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                VStack(alignment: .leading, spacing: 1) {
+                    cap("Plan limits")
+                    Text(planStatus).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                }
                 Spacer()
+                if plan.state != .loading { Button("Retry") { plan.refresh(force: true) }.buttonStyle(HorizonButton()) }
             } else {
                 VStack(alignment: .leading, spacing: 1) {
                     cap("Plan limits")
@@ -133,9 +137,13 @@ struct AIPage: View {
                 Text([s.model.map(AIPageClassic.prettyModel), s.windowMessages > 0 ? "\(s.windowMessages) messages" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
+            if !u.loaded {
+                Text("Reading your Claude sessions…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).frame(height: 21)
+            } else {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 (Text(tok(s.todayTokens)).font(.system(size: 17, weight: .semibold)) + Text(" today").font(.system(size: 10.5)).foregroundColor(.white.opacity(0.6))).monospacedDigit()
                 (Text(tok(s.weekTokens)).font(.system(size: 17, weight: .semibold)) + Text(" this week").font(.system(size: 10.5)).foregroundColor(.white.opacity(0.6))).monospacedDigit()
+            }
             }
             let mx = max(1, s.perDay.max() ?? 1)
             HStack(alignment: .bottom, spacing: 3) {
@@ -158,7 +166,7 @@ struct AIPage: View {
         let mx = max(1, ps.first?.1 ?? 1)
         return VStack(alignment: .leading, spacing: 4) {
             cap("Top projects this week")
-            if ps.isEmpty { Text("Nothing yet").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
+            if ps.isEmpty { Text(u.loaded ? "Nothing yet" : "…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
             ForEach(Array(ps.enumerated()), id: \.offset) { i, p in
                 HStack(spacing: 8) {
                     Text(p.0).font(.system(size: 11)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -177,6 +185,15 @@ struct AIPage: View {
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(AuroraCard())
+    }
+
+    private var planStatus: String {
+        switch plan.state {
+        case .needsLogin: return "Sign in to Claude Code to see your plan limits."
+        case .noAccess: return "Allow NotchIsland to read Claude's login in Keychain."
+        case .failed(let m): return "Couldn't read limits: \(m)"
+        default: return "Reading plan limits…"
+        }
     }
 
     private func cap(_ s: String) -> some View {
@@ -251,7 +268,7 @@ private struct SessionRow: View {
                         Text(elapsed(s)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65)).monospacedDigit()
                     }
                 }
-                if a.toolCount > 0 { Text("\(a.toolCount) steps").font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)) }
+                if a.toolCount > 0 { Text(a.toolCount == 1 ? "1 step" : "\(a.toolCount) steps").font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)) }
             }
         }
         .padding(.vertical, 7)
