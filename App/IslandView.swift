@@ -1251,38 +1251,135 @@ struct ControlsTab: View {
     }
 
     private var settingsPage: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Button { Haptics.tick(); withAnimation(Motion.morph) { nav.settings = false } } label: { Label("Controls", systemImage: "chevron.left") }
-                    .buttonStyle(SecondaryButtonStyle())
-                Text("Settings").font(Theme.md(.semibold))
-                Spacer()
-                LoginToggle()
-                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .help("Quit NotchIsland (⌘Q while the island is open)")
+        SettingsSidebarPage(back: { Haptics.tick(); withAnimation(Motion.morph) { nav.settings = false } })
+    }
+}
+
+/// Settings, design S1: a sidebar of sections with coloured icons; the right side shows one section.
+struct SettingsSidebarPage: View {
+    var back: () -> Void
+    enum Section: String, CaseIterable, Identifiable {
+        case appearance = "Appearance", companion = "Companion", music = "Music", feedback = "Feedback", ai = "AI agents", updates = "Updates"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .appearance: return "circle.lefthalf.filled"
+            case .companion: return "pawprint.fill"
+            case .music: return "music.note"
+            case .feedback: return "waveform"
+            case .ai: return "sparkles"
+            case .updates: return "arrow.triangle.2.circlepath"
             }
+        }
+        var color: Color {
+            switch self {
+            case .appearance: return Color(red: 0.37, green: 0.36, blue: 0.90)
+            case .companion: return Color(red: 1.0, green: 0.62, blue: 0.04)
+            case .music: return Color(red: 1.0, green: 0.22, blue: 0.37)
+            case .feedback: return Color(red: 0.19, green: 0.82, blue: 0.35)
+            case .ai: return Tint.claude
+            case .updates: return Color(red: 0.04, green: 0.52, blue: 1.0)
+            }
+        }
+    }
+    @AppStorage("settingsSection") private var selectedRaw = Section.appearance.rawValue
+    @State private var hover: Section?
+    private var selected: Section { Section(rawValue: selectedRaw) ?? .appearance }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Button(action: back) { Label("Controls", systemImage: "chevron.left") }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .padding(.bottom, 6)
+                ForEach(Section.allCases) { sec in sidebarRow(sec) }
+                Spacer(minLength: 4)
+                Button { NSApp.terminate(nil) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "power").frame(width: 20)
+                        Text("Quit NotchIsland")
+                    }
+                    .font(Theme.sm()).foregroundStyle(Theme.ink3)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Quit NotchIsland (⌘Q while the island is open)")
+            }
+            .frame(width: 168)
+
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
-                    AppearanceRow()
-                    CompanionRow()
-                    Divider().overlay(Theme.hairline)
-                    MusicExtrasRow()
-                    Divider().overlay(Theme.hairline)
-                    HapticsRow()
-                    FeedbackRow()
-                    Divider().overlay(Theme.hairline)
-                    ClaudeSetupRow()
-                    PlanLimitsRow()
-                    ApprovalLogRow()
-                    CodexSetupRow()
-                    ReplyTestRow()
-                    Divider().overlay(Theme.hairline)
-                    UpdatesRow()
-                    TourRow()
+                    HStack {
+                        Text(selected.rawValue).font(Theme.md(.semibold))
+                        Spacer()
+                        if selected == .appearance { LoginToggle() }
+                    }
+                    content(selected)
                 }
-                .padding(.bottom, 8)
+                .padding(12)
+                .id(selected)
+                .transition(.opacity)
             }
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+        }
+    }
+
+    private func sidebarRow(_ sec: Section) -> some View {
+        let on = sec == selected
+        return Button {
+            Haptics.tick()
+            withAnimation(.easeInOut(duration: 0.15)) { selectedRaw = sec.rawValue }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: sec.icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(sec.color.gradient, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                Text(sec.rawValue).font(Theme.sm(on ? .semibold : .regular)).foregroundStyle(on ? Theme.ink : Theme.ink2)
+                Spacer(minLength: 0)
+                trailing(sec)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(on ? 0.10 : (hover == sec ? 0.05 : 0))))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 ? sec : (hover == sec ? nil : hover) }
+    }
+
+    @ViewBuilder private func trailing(_ sec: Section) -> some View {
+        switch sec {
+        case .ai:
+            HStack(spacing: 3) {
+                if ClaudeHookInstaller.isInstalled { Circle().fill(Tint.claude).frame(width: 6, height: 6).help("Claude connected") }
+                if CodexSetup.isInstalled { Circle().fill(Color(white: 0.85)).frame(width: 6, height: 6).help("Codex connected") }
+            }
+        case .updates:
+            Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                .font(Theme.sm()).foregroundStyle(Theme.ink3)
+        case .companion:
+            if Companion.shared.enabled { Circle().fill(Tint.update).frame(width: 6, height: 6) }
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func content(_ sec: Section) -> some View {
+        switch sec {
+        case .appearance: AppearanceRow()
+        case .companion: CompanionRow()
+        case .music: MusicExtrasRow()
+        case .feedback: HapticsRow(); FeedbackRow()
+        case .ai:
+            ClaudeSetupRow(); PlanLimitsRow(); ApprovalLogRow()
+            Divider().overlay(Theme.hairline)
+            CodexSetupRow()
+            Divider().overlay(Theme.hairline)
+            ReplyTestRow()
+        case .updates: UpdatesRow(); TourRow()
         }
     }
 }
