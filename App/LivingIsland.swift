@@ -252,24 +252,75 @@ struct AgentCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             if let p = activity.prompt, !p.isEmpty {
-                HStack(spacing: 7) {
-                    Image(systemName: "text.quote").font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
-                    Text(p).font(.system(size: 12 * Appearance.shared.textScale)).foregroundStyle(Theme.ink).lineLimit(1)
-                }
-                .padding(.horizontal, 10).frame(height: 26).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.28)))
+                Text("“\(p)”").font(.system(size: 11.5 * Appearance.shared.textScale)).foregroundStyle(Theme.ink2).lineLimit(1)
+                    .padding(.top, 10)
             }
             if activity.needsInput, let d = activity.detail {
-                Label(d, systemImage: "bell.badge.fill").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.orange).lineLimit(2)
+                Label(d, systemImage: "bell.badge.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.orange).lineLimit(2)
+                    .padding(.top, 6)
             } else {
-                timeline
+                nowLine.padding(.top, 4)
+                trail.padding(.top, 10)
             }
             Spacer(minLength: 0)
             footer
         }
+        // A1 + ambient glow: a soft light in the state's colour breathes behind the card.
+        .background(alignment: .topLeading) { AmbientGlow(color: state.1, breathing: state.2) }
+    }
+
+    /// What it's doing right now, big, with a shimmer while it works.
+    private var nowLine: some View {
+        let cur = activity.steps.last { $0.state == .current } ?? (activity.finished ? nil : activity.steps.last)
+        let text = activity.finished ? (state.0 == "Done" ? "All done" : "Stopped")
+            : cur.map { Self.doing($0.text) } ?? "Thinking…"
+        return Text(text)
+            .font(.system(size: 19 * Appearance.shared.textScale, weight: .semibold)).lineLimit(1)
+            .foregroundStyle(Theme.ink)
+            .modifier(Shimmer(on: state.2 && !activity.needsInput))
+            .id(text)
+            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: text)
+    }
+
+    /// Earlier steps as a quiet row of chips.
+    private var trail: some View {
+        let done = activity.steps.filter { $0.state == .done }
+        return HStack(spacing: 6) {
+            ForEach(Array(done.suffix(2).reversed()), id: \.id) { st in
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Theme.green)
+                    Text(Self.did(st.text)).lineLimit(1)
+                }
+                .font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink2)
+                .padding(.horizontal, 8).frame(height: 21)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if done.count > 2 {
+                Text("+\(done.count - 2) earlier").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink3)
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: done.map(\.id))
+    }
+
+    /// "Write Foo.swift" → "Writing Foo.swift", "Bash: npm test" → "Running npm test".
+    static func doing(_ s: String) -> String { verb(s, ing: true) }
+    static func did(_ s: String) -> String { verb(s, ing: false) }
+    private static func verb(_ s: String, ing: Bool) -> String {
+        let map: [(String, String, String)] = [("Bash:", "Running", "Ran"), ("Bash", "Running", "Ran"), ("MultiEdit", "Editing", "Edited"), ("Edit", "Editing", "Edited"),
+            ("Write", "Writing", "Wrote"), ("Read", "Reading", "Read"), ("Grep", "Searching", "Searched"), ("Glob", "Finding", "Found"),
+            ("WebFetch", "Reading", "Read"), ("WebSearch", "Searching the web for", "Searched"), ("Task", "Delegating", "Delegated"), ("Agent", "Delegating", "Delegated")]
+        for (k, a, b) in map where s.hasPrefix(k) {
+            var rest = String(s.dropFirst(k.count)).trimmingCharacters(in: .whitespaces)
+            if rest.hasPrefix(":") { rest = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            if k.hasPrefix("Bash"), let r = rest.range(of: "&& ", options: .backwards) { rest = String(rest[r.upperBound...]) }   // "cd x && npm test" → "npm test"
+            return rest.isEmpty ? (ing ? a : b) : "\(ing ? a : b) \(rest)"
+        }
+        return s
     }
 
     private var header: some View {
@@ -298,8 +349,6 @@ struct AgentCard: View {
                 if state.2 { PulseDot(color: state.1) } else { Image(systemName: activity.finished && state.0 == "Done" ? "checkmark.circle.fill" : "xmark.circle.fill").foregroundStyle(state.1) }
                 Text(state.0).font(.system(size: 11.5, weight: .bold)).foregroundStyle(state.1)
             }
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(Capsule().fill(state.1.opacity(0.15)))
         }
     }
 
@@ -377,6 +426,43 @@ struct AgentCard: View {
         if s.hasPrefix("web") { return "globe" }
         if s.hasPrefix("task") || s.hasPrefix("agent") { return "person.2" }
         return "sparkle"
+    }
+}
+
+/// A soft light behind the agent card that breathes while it works.
+struct AmbientGlow: View {
+    let color: Color
+    let breathing: Bool
+    @State private var up = false
+    var body: some View {
+        Ellipse().fill(color)
+            .frame(width: 400, height: 260)
+            .blur(radius: 70)
+            .opacity(breathing ? (up ? 0.34 : 0.18) : 0.16)
+            .offset(x: -110, y: 20)
+            .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true), value: up)
+            .animation(.easeInOut(duration: 0.8), value: color)
+            .onAppear { up = true }
+            .allowsHitTesting(false)
+    }
+}
+
+/// A light band sweeping across text.
+struct Shimmer: ViewModifier {
+    var on: Bool
+    @State private var x: CGFloat = -1
+    func body(content: Content) -> some View {
+        content.overlay {
+            if on {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 70)
+                        .offset(x: x * (g.size.width + 70) - 70)
+                }
+                .mask(content)
+                .onAppear { withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) { x = 1 } }
+            }
+        }
     }
 }
 
