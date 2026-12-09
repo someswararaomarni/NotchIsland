@@ -387,7 +387,7 @@ struct ActivityGlyph: View {
         let spins = activity.kind == .agent || activity.id == ScreenRecorder.activityID
         ProgressRing(progress: activity.finished ? 1 : (activity.progress ?? (spins ? nil : 0)), color: activity.color,
                      size: size, line: max(2, size / 9)) {
-            if !activity.finished, let icon = AppIcons.icon(for: activity.appBundleID) {
+            if !activity.finished, let icon = AppIcons.agentIcon(for: activity) {
                 Image(nsImage: icon).resizable().interpolation(.high)
                     .frame(width: size * 0.72, height: size * 0.72)
             } else {
@@ -401,6 +401,18 @@ struct ActivityGlyph: View {
 
 /// Cached app icons by bundle id.
 enum AppIcons {
+    /// Agents show their own icon (Codex / Claude), not the terminal they run in.
+    static func agentIcon(for a: LiveActivity) -> NSImage? {
+        guard a.kind == .agent else { return icon(for: a.appBundleID) }
+        if a.title.hasPrefix("Codex") { return icon(for: "com.openai.codex") ?? icon(for: a.appBundleID) }
+        if a.title.hasPrefix("Claude") { return icon(for: "com.anthropic.claudefordesktop") ?? icon(for: a.appBundleID) }
+        return icon(for: a.appBundleID)
+    }
+    /// The app the agent runs in (Terminal, iTerm, VS Code…), when it isn't the agent's own app.
+    static func hostIcon(for a: LiveActivity) -> NSImage? {
+        guard a.kind == .agent, let b = a.appBundleID, !["com.openai.codex", "com.anthropic.claudefordesktop"].contains(b) else { return nil }
+        return icon(for: b)
+    }
     private static var cache: [String: NSImage] = [:]
     static func icon(for bundle: String?) -> NSImage? {
         guard let bundle else { return nil }

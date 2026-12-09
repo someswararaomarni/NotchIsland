@@ -27,11 +27,17 @@ struct ApprovalCard: View {
     private var header: some View {
         HStack(spacing: 9) {
             ZStack {
-                if let icon = AppIcons.icon(for: activity.appBundleID) { Image(nsImage: icon).resizable().frame(width: 22, height: 22) }
+                if let icon = AppIcons.agentIcon(for: activity) { Image(nsImage: icon).resizable().frame(width: 22, height: 22) }
                 else { Image(systemName: activity.icon).foregroundStyle(accent) }
             }
             .frame(width: 30, height: 30)
             .background(GlassTile(tint: accent, radius: 8))
+            .overlay(alignment: .bottomTrailing) {
+                if let host = AppIcons.hostIcon(for: activity) {
+                    Image(nsImage: host).resizable().frame(width: 14, height: 14).offset(x: 4, y: 4)
+                        .help("Running in \(FileManager.default.displayName(atPath: NSWorkspace.shared.urlForApplication(withBundleIdentifier: activity.appBundleID ?? "")?.path ?? "").replacingOccurrences(of: ".app", with: ""))")
+                }
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(activity.title) \(verb)").font(.system(size: 15 * Appearance.shared.textScale, weight: .bold)).lineLimit(1)
                 Text(activity.subtitle.isEmpty ? ap.tool : "\(activity.subtitle) · \(ap.tool)").font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
