@@ -253,12 +253,8 @@ struct IslandView: View {
                         Color.black.opacity(0.30)
                         LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .bottom, endPoint: .center)
                     }
-                    if appearance.orbit {
-                        OrbitInk(color: glow == .clear ? tint.color : glow)
-                    } else {
-                        LinearGradient(colors: [.clear, tint.color.opacity(0.10), tint.color.opacity(0.22)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
+                    LinearGradient(colors: [.clear, tint.color.opacity(0.10), tint.color.opacity(0.22)],
+                                   startPoint: .top, endPoint: .bottom)
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.18))  // keeps the notch area solid
                 }
             }
@@ -268,7 +264,7 @@ struct IslandView: View {
                                           style: .continuous))
         .overlay(alignment: .bottom) {
             // Design C: a glowing accent line along the bottom edge (open island always; closed when active).
-            if !appearance.orbit && (state.expanded || isActive) {
+            if state.expanded || isActive {
                 Capsule()
                     .fill(tint.color)
                     .frame(width: max(0, size.width - 48), height: 2)
@@ -277,13 +273,6 @@ struct IslandView: View {
                     .shadow(color: tint.color.opacity(audioLevels.active ? Double(audioLevels.bass) : 0), radius: 10)
                     .padding(.bottom, 0.5)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
-        }
-        .overlay(alignment: .top) {
-            if appearance.orbit && (state.expanded || isActive || music.playing) {
-                OrbitRing(notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight,
-                          color: glow == .clear ? tint.color : glow, expanded: state.expanded, pillSize: size)
                     .transition(.opacity)
             }
         }
