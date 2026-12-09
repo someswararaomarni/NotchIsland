@@ -1873,6 +1873,8 @@ struct FeedRow: View {
                         Spacer(minLength: 6)
                         if let s = sent {
                             Text(s).font(Theme.sm(.semibold)).foregroundStyle(Theme.green).transition(.opacity)
+                        } else if quiet && hover && !open {
+                            Color.clear.frame(width: 1)   // buttons sit centred on the row (overlay below)
                         } else if hover || replying {
                             if !quiet { rowButton("Reply", "arrowshape.turn.up.left.fill") { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } } }
                             rowButton("Open", nil, primary: quiet) { store.open(items[0]) }
@@ -1946,6 +1948,17 @@ struct FeedRow: View {
                         }
                         .padding(.top, 2)
                     }
+                }
+            }
+            // Collapsed quiet rows: Open and Clear centred vertically on the row's right edge.
+            .overlay(alignment: .trailing) {
+                if quiet && hover && !open && sent == nil {
+                    HStack(spacing: 6) {
+                        rowButton("Open", nil, primary: true) { store.open(items[0]) }
+                        rowButton(nil, "xmark") { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } }
+                            .help("Clear")
+                    }
+                    .transition(.opacity)
                 }
             }
         }
