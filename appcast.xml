@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.2</title>
+      <pubDate>Wed, 09 Dec 2026 15:02:19 +0000</pubDate>
+      <sparkle:version>202612092031</sparkle:version>
+      <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.2</h3><ul><li>A fresh look: new Settings, System scenes, Updates, AI agents and Hub cards, all in SF Pro.</li><li>Live agent cards show your prompt and what Claude or Codex is doing right now.</li><li>A wind-up tomato focus timer whose dial turns and colour ripens.</li><li>Codex limits next to Claude&apos;s, and a heads-up past 90%.</li><li>Calmer notifications with chat bubbles, profile photos, stickers and call icons.</li><li>Quick Look previews for screenshots, recordings and Vault files.</li><li>Spotify and Amazon Music on the web, a draggable timeline and better lyrics.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.2/NotchIsland-1.4.2.zip" type="application/octet-stream" sparkle:edSignature="tSxY+/RFcF2UAyC2fOTYj+fidVxcJAhT2uKeq8vkRMcMdA26xyeOgCeaMubQIyoKQ7LhKVf52KE29nT83o7PAg==" length="6320238" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.1</title>
       <pubDate>Tue, 08 Dec 2026 17:15:25 +0000</pubDate>
       <sparkle:version>202612082244</sparkle:version>
