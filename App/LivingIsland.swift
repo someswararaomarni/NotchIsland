@@ -1014,7 +1014,7 @@ struct FocusPage: View {
         HStack(alignment: .top, spacing: 16) {
             ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 132, line: 10) {
                 VStack(spacing: 3) {
-                    Text(time).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(time).font(.system(size: 30, weight: .semibold)).monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.spring(response: 0.35), value: time)
                     Text((p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready") + " · round \(p.round)")

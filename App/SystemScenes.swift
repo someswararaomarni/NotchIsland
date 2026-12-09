@@ -268,7 +268,7 @@ struct WeatherScene: View {
                         .monospacedDigit().contentTransition(.numericText())
                         .animation(.easeOut, value: Int(m.cpu * 100))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(condition).font(.system(size: 22, weight: .medium, design: .serif))
+                        Text(condition).font(.system(size: 22, weight: .medium))
                         Text(forecast).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.78)).lineLimit(2).frame(maxWidth: 300, alignment: .leading)
                     }
                     .padding(.top, 8)

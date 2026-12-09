@@ -664,7 +664,7 @@ struct Artwork: View {
             LinearGradient(colors: brandColors, startPoint: .topLeading, endPoint: .bottomTrailing)
             if url == nil, let site, let mark = brandMark(site) {
                 Text(mark)
-                    .font(.system(size: size * (mark.count == 1 ? 0.55 : 0.17), weight: .black, design: .rounded))
+                    .font(.system(size: size * (mark.count == 1 ? 0.55 : 0.17), weight: .black))
                     .foregroundStyle(site == .netflix ? Color(red: 0.9, green: 0.04, blue: 0.08) : .white)
                     .minimumScaleFactor(0.5).padding(6)
             } else if let url {
@@ -780,7 +780,7 @@ struct MusicTab: View {
                         if music.playing { Equalizer() }
                     }
                     Text(music.title.isEmpty ? "Not playing" : music.title)
-                        .font(.system(size: 17, weight: .bold, design: .rounded)).lineLimit(1)
+                        .font(.system(size: 17, weight: .bold)).lineLimit(1)
                     Text(music.artist).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
                     if music.isBrowser || music.system != nil { BrowserExtras() }
                     Spacer(minLength: 4)
@@ -1711,7 +1711,7 @@ struct PersonAvatar: View {
                 } else {
                     ZStack {
                         Circle().fill(LinearGradient(colors: [color, color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        Text(initials).font(.system(size: size * 0.38, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                        Text(initials).font(.system(size: size * 0.38, weight: .bold)).foregroundStyle(.white)
                     }
                 }
             }

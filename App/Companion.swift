@@ -179,7 +179,7 @@ struct CompanionView: View {
         switch c.mood {
         case .sleep:
             let p = fmod(time, 2.4) / 2.4
-            Text("z").font(.system(size: 7 + p * 3, weight: .bold, design: .rounded)).foregroundStyle(Theme.ink2)
+            Text("z").font(.system(size: 7 + p * 3, weight: .bold)).foregroundStyle(Theme.ink2)
                 .opacity(1 - p).offset(x: size * 0.5 + p * 4, y: -size * 0.3 - p * 6)
         case .cheer:
             ForEach(0..<5, id: \.self) { i in

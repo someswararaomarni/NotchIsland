@@ -338,7 +338,7 @@ struct AIPage: View {
                 ProgressRing(progress: progress, color: ringColor, size: 84, line: 8) {
                     VStack(spacing: 1) {
                         Text(five.map { "\(Int($0.percent.rounded()))%" } ?? (!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens))))
-                            .font(.system(size: 21, weight: .bold, design: .rounded)).monospacedDigit()
+                            .font(.system(size: 21, weight: .bold)).monospacedDigit()
                             .contentTransition(.numericText())
                         Text(five == nil ? "tokens" : "used").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.ink2)
                     }
@@ -346,12 +346,12 @@ struct AIPage: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if let f = five, let r = f.resetsAt {
                         Text("Resets in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
-                        Text(PlanLimits.resetText(r, long: false)).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(PlanLimits.resetText(r, long: false)).font(.system(size: 19, weight: .bold)).monospacedDigit()
                         Text("at \(r.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(s.windowTokens)) tokens")
                             .font(.system(size: 11)).foregroundStyle(Theme.ink2)
                     } else if let r = s.resetsAt {
                         Text("Resets in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
-                        Text(dur(left)).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(dur(left)).font(.system(size: 19, weight: .bold)).monospacedDigit()
                         Text("at \(r.formatted(date: .omitted, time: .shortened)) · \(s.windowMessages) replies")
                             .font(.system(size: 11)).foregroundStyle(Theme.ink2)
                     } else {
@@ -398,7 +398,7 @@ struct AIPage: View {
                         }
                     }
                     .frame(height: 6)
-                    Text("\(Int(w.percent.rounded()))%").font(.system(size: 13, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("\(Int(w.percent.rounded()))%").font(.system(size: 13, weight: .bold)).monospacedDigit()
                     if let r = w.resetsAt { Text("resets \(PlanLimits.resetText(r, long: true))").font(.system(size: 10.5)).foregroundStyle(Theme.ink3) }
                 }
             }
@@ -467,7 +467,7 @@ struct AIPage: View {
     private func stat(_ k: String, _ v: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(k).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.ink3)
-            Text(v).font(.system(size: 15, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(Theme.ink)
+            Text(v).font(.system(size: 15, weight: .bold)).monospacedDigit().foregroundStyle(Theme.ink)
         }
         .padding(.leading, 8)
     }

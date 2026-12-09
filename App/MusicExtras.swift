@@ -366,12 +366,12 @@ struct BigLyrics: View {
             let end = lyrics.lines.indices.contains(n + 1) ? lyrics.lines[n + 1].time : start + 4
             let p = max(0, min(1, (t - start) / max(end - start, 0.1)))
             Text(text)
-                .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy, design: .rounded))
+                .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy))
                 .foregroundStyle(Theme.ink.opacity(0.35))
                 .overlay {
                     GeometryReader { g in
                         Text(text)
-                            .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy, design: .rounded))
+                            .font(.system(size: 21 * Appearance.shared.textScale, weight: .heavy))
                             .foregroundStyle(LinearGradient(colors: [.white, tint.color.opacity(0.95)], startPoint: .leading, endPoint: .trailing))
                             .frame(width: g.size.width, height: g.size.height)
                             .mask(alignment: .leading) { Rectangle().frame(width: g.size.width * p) }
@@ -384,7 +384,7 @@ struct BigLyrics: View {
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
         } else {
             Text(text)
-                .font(.system(size: abs(offset) == 1 ? 13.5 : 11.5, weight: .semibold, design: .rounded))
+                .font(.system(size: abs(offset) == 1 ? 13.5 : 11.5, weight: .semibold))
                 .foregroundStyle(Theme.ink.opacity(abs(offset) == 1 ? 0.5 : 0.22))
                 .lineLimit(1).blur(radius: abs(offset) == 2 ? 0.6 : 0)
                 .id(n)
