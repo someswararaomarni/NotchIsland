@@ -92,7 +92,9 @@ struct LivingExpanded: View {
                         StackedNow(current: a.id) {
                             if a.id == "vault-add" { VaultAddCard(activity: a) { go(.detail(.vault)) } }
                             else if a.permissionPending, a.approval != nil { ApprovalCard(activity: a) }
-                            else if a.kind == .agent { AgentCard(activity: a) } else { ActivityCard(activity: a) { go(.hub) } }
+                            else if a.kind == .agent { AgentCard(activity: a) }
+                            else if a.id.hasPrefix(CalendarStore.reminderPrefix), let e = CalendarStore.shared.event(forActivity: a.id) { MeetingCard(activity: a, event: e) }
+                            else { ActivityCard(activity: a) { go(.hub) } }
                         }
                     case .music: StackedNow(current: "music") { NowMusic(artNS: artNS, showDetails: true) }
                     case nil: Hub(go: go)

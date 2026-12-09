@@ -234,6 +234,8 @@ final class CalendarStore: ObservableObject {
     private var snoozedUntil: [String: Date] = [:]
 
     private static func rid(_ e: EKEvent) -> String { reminderPrefix + key(e) }
+    /// The event behind a meeting reminder card.
+    func event(forActivity id: String) -> EKEvent? { events.first { Self.rid($0) == id } }
 
     /// Every 30 s: pop the island `leadMinutes` before an event, keep a countdown pill until it starts,
     /// pop again at start (with Join for meetings), then clear 5 minutes in.
