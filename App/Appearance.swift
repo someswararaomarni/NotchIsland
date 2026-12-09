@@ -51,26 +51,30 @@ final class Appearance: ObservableObject {
 struct AppearanceRow: View {
     @ObservedObject var a = Appearance.shared
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Appearance").font(Theme.md(.semibold))
-            HStack(spacing: 6) {
-                Text("Surface").font(Theme.sm()).foregroundStyle(Theme.ink2)
+        // The section already has its "Appearance" title: one row per setting, labels in a column, pills never cut off.
+        VStack(alignment: .leading, spacing: 12) {
+            row("Surface") {
                 ForEach(Appearance.Surface.allCases, id: \.self) { s in
-                    SelectPill(title: s.rawValue, selected: a.surface == s) { Haptics.tick(); a.surface = s }
+                    SelectPill(title: s.rawValue, selected: a.surface == s) { Haptics.tick(); a.surface = s }.fixedSize()
                 }
-                Spacer().frame(width: 14)
-                Text("Text size").font(Theme.sm()).foregroundStyle(Theme.ink2)
+            }
+            row("Text size") {
                 ForEach(Appearance.TextSize.allCases, id: \.self) { t in
-                    SelectPill(title: t.rawValue, selected: a.textSize == t) { Haptics.tick(); a.textSize = t }
+                    SelectPill(title: t.rawValue, selected: a.textSize == t) { Haptics.tick(); a.textSize = t }.fixedSize()
                 }
-                Spacer()
             }
-            HStack(spacing: 6) {
-                Text("Spacing").font(Theme.sm()).foregroundStyle(Theme.ink2)
-                SelectPill(title: "Compact", selected: !a.comfortable) { Haptics.tick(); a.comfortable = false }
-                SelectPill(title: "Comfortable", selected: a.comfortable) { Haptics.tick(); a.comfortable = true }
-                Spacer()
+            row("Spacing") {
+                SelectPill(title: "Compact", selected: !a.comfortable) { Haptics.tick(); a.comfortable = false }.fixedSize()
+                SelectPill(title: "Comfortable", selected: a.comfortable) { Haptics.tick(); a.comfortable = true }.fixedSize()
             }
+        }
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 6) {
+            Text(label).font(Theme.sm()).foregroundStyle(Theme.ink2).frame(width: 74, alignment: .leading)
+            content()
+            Spacer(minLength: 0)
         }
     }
 }
