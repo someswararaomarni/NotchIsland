@@ -181,7 +181,11 @@ struct IslandView: View {
     @Namespace private var artNS
 
     /// Something worth colouring the pill for: media playing or a running task.
-    private var isActive: Bool { music.playing || Pomodoro.shared.isActive || live.top != nil }
+    @ObservedObject private var ambient = Ambient.shared
+    private var isActive: Bool {
+        music.playing || Pomodoro.shared.isActive || live.top != nil
+            || (ambient.showMeeting && ambient.nextMeeting != nil) || (ambient.showWeather && ambient.weather != nil)
+    }
     @ObservedObject private var appearance = Appearance.shared
     @ObservedObject private var controlsNav = ControlsNav.shared
     @ObservedObject private var companionState = Companion.shared
@@ -316,6 +320,7 @@ struct CompactView: View {
     @ObservedObject private var tint = Tint.shared
     @ObservedObject private var pomo = Pomodoro.shared
     @ObservedObject private var companion = Companion.shared
+    @ObservedObject private var ambient = Ambient.shared
 
     var body: some View {
         let acts = live.sorted
@@ -335,6 +340,8 @@ struct CompactView: View {
                     Text(music.title).foregroundStyle(Theme.ink).lineLimit(1)
                 } else if awake.isOn {
                     Image(systemName: "cup.and.saucer.fill").foregroundStyle(tint.color)
+                } else {
+                    AmbientMeeting()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -344,6 +351,8 @@ struct CompactView: View {
                 if let a = acts.first, a.needsInput {
                     Text(a.kind == .agent ? "needs you" : "Now")
                     PulseDot(color: Theme.orange)
+                } else if ambient.joinNow != nil {
+                    AmbientRight()
                 } else if acts.isEmpty, pomo.isActive {
                     Text(pomo.clock).font(Theme.sm(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
                 } else if acts.count > 1 {
@@ -353,6 +362,8 @@ struct CompactView: View {
                     Equalizer()
                 } else if vault.exists {
                     Image(systemName: "tray.full.fill")
+                } else if acts.isEmpty {
+                    AmbientRight()
                 }
                 if companion.enabled { CompanionView(size: 18) }
             }
@@ -1374,7 +1385,7 @@ struct SettingsSidebarPage: View {
     @ViewBuilder private func content(_ sec: Section) -> some View {
         switch sec {
         case .appearance: AppearanceRow()
-        case .companion: CompanionRow()
+        case .companion: VStack(alignment: .leading, spacing: 14) { CompanionRow(); AmbientRow() }
         case .music: MusicExtrasRow()
         case .feedback: HapticsRow(); FeedbackRow()
         case .ai:

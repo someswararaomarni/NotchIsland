@@ -61,6 +61,8 @@ targets:
         SUPublicEDKey: bvrl5mVgEeM75pMCIScFIt1ukI/FRRWfmlLQ8xvCDL4=
         SUEnableAutomaticChecks: true
         SUScheduledCheckInterval: 86400
+        NSLocationUsageDescription: NotchIsland shows the weather where you are next to the notch.
+        NSLocationWhenInUseUsageDescription: NotchIsland shows the weather where you are next to the notch.
         NSMicrophoneUsageDescription: NotchIsland records your microphone only when you turn on Mic for a screen recording.
         NSAppleEventsUsageDescription: NotchIsland controls Music and Spotify to show what's playing and let you skip or pause.
     entitlements:
