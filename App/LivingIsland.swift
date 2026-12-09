@@ -941,7 +941,7 @@ struct AllToolsPage: View {
 
 // MARK: - Updates
 
-struct UpdatesPage: View {
+struct UpdatesPageClassic: View {
     @ObservedObject var u = Updater.shared
 
     var body: some View {
