@@ -62,9 +62,13 @@ enum TourContent {
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
         ("1.4.2", [
-            ("music.note.list", "Spotify and Amazon Music on the web", "The island now follows open.spotify.com and Amazon Music in your browser, with controls."),
-            ("slider.horizontal.below.rectangle", "Drag the timeline", "Scrubbing works on the first click, and lyrics follow as you drag."),
-            ("text.magnifyingglass", "Better lyrics matching", "Tries more versions of a song's title, so more songs get synced lyrics."),
+            ("sparkle", "A fresh look", "New Settings, System scenes, Updates, AI agents and Hub cards, all in SF Pro."),
+            ("terminal", "Live agent cards", "Your prompt up top, what Claude or Codex is doing right now under it, with a soft glow."),
+            ("timer", "Tomato focus timer", "A wind-up pomodoro whose dial turns and colour ripens; rounds can start on their own."),
+            ("gauge.with.dots.needle.67percent", "Codex limits and alerts", "Flip between Claude and Codex limits, with a heads-up when you pass 90%."),
+            ("bell.badge", "Calmer notifications", "A quiet list with chat bubbles, profile photos, stickers and call icons."),
+            ("eye", "Quick Look", "Click or press space on a screenshot, recording or Vault file to preview it."),
+            ("music.note.list", "Spotify and Amazon Music on the web", "Follows them in your browser, with a draggable timeline and better lyrics matching."),
         ]),
         ("1.4.1", [
             ("quote.bubble.fill", "Full lyrics view", "Five synced lines with karaoke fill, and a wave during instrumental breaks."),
