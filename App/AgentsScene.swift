@@ -189,7 +189,8 @@ struct AIPage: View {
 
     private var planStatus: String {
         switch plan.state {
-        case .needsLogin: return "Sign in to Claude Code to see your plan limits."
+        case .noCLILogin: return "Needs Claude Code in Terminal: run claude, then /login. The desktop app keeps its login private."
+        case .needsLogin: return "Your Claude Code login expired: run claude in Terminal once to refresh it."
         case .noAccess: return "Allow NotchIsland to read Claude's login in Keychain."
         case .failed(let m): return "Couldn't read limits: \(m)"
         default: return "Reading plan limits…"

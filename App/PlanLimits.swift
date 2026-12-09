@@ -8,7 +8,7 @@ import SwiftUI
 final class PlanLimits: ObservableObject {
     static let shared = PlanLimits()
     struct Window: Equatable { var percent: Double; var resetsAt: Date? }
-    enum State: Equatable { case off, loading, ready, needsLogin, noAccess, failed(String) }
+    enum State: Equatable { case off, loading, ready, noCLILogin, needsLogin, noAccess, failed(String) }
 
     @Published var enabled: Bool {
         didSet {
@@ -79,7 +79,7 @@ final class PlanLimits: ObservableObject {
         let status = SecItemCopyMatching(query as CFDictionary, &out)
         switch status {
         case errSecSuccess: break
-        case errSecItemNotFound: return .failure(Failure(state: .needsLogin))
+        case errSecItemNotFound: return .failure(Failure(state: .noCLILogin))
         case errSecAuthFailed, errSecUserCanceled, errSecInteractionNotAllowed: return .failure(Failure(state: .noAccess))
         default: return .failure(Failure(state: .failed("Keychain error \(status)")))
         }
@@ -173,13 +173,14 @@ struct PlanLimitsRow: View {
         case .off: return "Off"
         case .loading: return "Loading…"
         case .ready: return "On · updated " + (p.updated.map { Relative.ago($0) + " ago" } ?? "now").replacingOccurrences(of: "now ago", with: "just now")
-        case .needsLogin: return "Open Claude Code and sign in, then try again"
+        case .noCLILogin: return "Needs Claude Code in Terminal: run claude, then /login"
+        case .needsLogin: return "Login expired: run claude in Terminal once, then try again"
         case .noAccess: return "Keychain access was declined. Turn this off and on to be asked again"
         case .failed(let m): return m
         }
     }
     private var color: Color {
-        switch p.state { case .needsLogin, .noAccess, .failed: return Theme.orange; default: return Theme.ink2 }
+        switch p.state { case .noCLILogin, .needsLogin, .noAccess, .failed: return Theme.orange; default: return Theme.ink2 }
     }
 }
 

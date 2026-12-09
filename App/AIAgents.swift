@@ -393,7 +393,7 @@ struct AIPageClassic: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(claude)
                 .help("Reads Claude Code's login from your Keychain (macOS asks once) to show your 5-hour and 7-day limits")
-            } else if case .needsLogin = plan.state {
+            } else if plan.state == .needsLogin || plan.state == .noCLILogin {
                 Text("Sign in to Claude Code to see limits").font(.system(size: 10.5)).foregroundStyle(Theme.orange)
             }
             Spark(values: s.perHour.map(Double.init), color: claude, max: nil).frame(height: 26)
