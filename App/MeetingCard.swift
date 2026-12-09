@@ -27,19 +27,22 @@ struct MeetingCard: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { tl in
             let left = event.startDate.timeIntervalSince(tl.date)
-            HStack(spacing: 22) {
+            HStack(alignment: .center, spacing: 20) {
                 ring(left)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(event.title ?? "Meeting").font(.system(size: 21, weight: .bold)).lineLimit(1)
                     Text("\(event.startDate.formatted(date: .omitted, time: .shortened)) – \(event.endDate.formatted(date: .omitted, time: .shortened))" + (service.map { " · \($0)" } ?? (event.location.map { " · \($0)" } ?? "")))
                         .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1).padding(.top, 3)
                     if !people.isEmpty { attendees.padding(.top, 10) }
-                    Spacer(minLength: 0)
+                    else { calendarLine.padding(.top, 10) }
+                    Spacer(minLength: 12)
                     buttons
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: .infinity)
+            .padding(.leading, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .background(alignment: .topLeading) { AmbientGlow(color: tint, breathing: true).opacity(1.3) }
     }
@@ -67,7 +70,19 @@ struct MeetingCard: View {
                 Text(started ? (label == "Now" ? "starting" : "ago") : "to start").font(.system(size: 10)).foregroundStyle(Theme.ink2)
             }
         }
-        .frame(width: 118, height: 118)
+        .frame(width: 108, height: 108)
+    }
+
+    /// Which calendar, and the notes' first line if there is one.
+    private var calendarLine: some View {
+        HStack(spacing: 6) {
+            Circle().fill(tint).frame(width: 7, height: 7)
+            Text(event.calendar.title).foregroundStyle(Theme.ink2)
+            if let n = event.notes?.split(separator: "\n").first, !n.isEmpty {
+                Text("· " + n).foregroundStyle(Theme.ink3)
+            }
+        }
+        .font(.system(size: 11)).lineLimit(1)
     }
 
     private var attendees: some View {
