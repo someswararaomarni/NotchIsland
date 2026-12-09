@@ -1575,6 +1575,8 @@ struct SelectPill: View {
 struct NotificationsTab: View {
     @ObservedObject var store = NotificationStore.shared
     @State private var person: String? = nil      // photo strip selection (row id); nil = everyone
+    @AppStorage("notifFilter") private var filter = 0            // 0 All, 1 People, 2 Apps
+    @AppStorage("notifSeenAt") private var seenAt: Double = 0     // rows newer than this get the blue dot
 
     typealias Row = (id: String, group: NotificationGroup, key: String, items: [NotificationItem])
 
@@ -1603,42 +1605,65 @@ struct NotificationsTab: View {
                 Label(e, systemImage: "exclamationmark.triangle.fill").font(Theme.sm(.medium)).foregroundStyle(Theme.orange)
                     .onTapGesture { store.lastError = nil }
             }
-            if rows.isEmpty {
+            filterBar
+            let shown = filter == 0 ? rows : (filter == 1 ? people : other)
+            if shown.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(Theme.ink3)
-                    Text("You're all caught up").font(Theme.md()).foregroundStyle(Theme.ink2)
+                    Text(rows.isEmpty ? "You're all caught up" : "Nothing here").font(Theme.md()).foregroundStyle(Theme.ink2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(GlassTile(tint: nil, radius: 12))
             } else {
+                let today = shown.filter { Calendar.current.isDateInToday($0.items.first?.date ?? .distantPast) }
+                let earlier = shown.filter { !Calendar.current.isDateInToday($0.items.first?.date ?? .distantPast) }
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !people.isEmpty { photoStrip }
-                        let shownPeople = person.map { p in people.filter { $0.id == p } } ?? people
-                        if !shownPeople.isEmpty {
-                            header("People", shownPeople.reduce(0) { $0 + $1.items.count })
-                            VStack(spacing: 0) {
-                                ForEach(Array(shownPeople.enumerated()), id: \.element.id) { i, r in
-                                    FeedRow(group: r.group, key: r.key, items: r.items, avatar: true, startOpen: person != nil)
-                                    if i < shownPeople.count - 1 { Divider().overlay(Theme.ink.opacity(0.06)).padding(.leading, 50) }
-                                }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 2)
-                            .background(GlassTile(tint: nil, radius: 12))
-                        }
-                        if person == nil, !other.isEmpty {
-                            header("Other", other.reduce(0) { $0 + $1.items.count })
-                            VStack(spacing: 2) {
-                                ForEach(other, id: \.id) { r in OtherRow(group: r.group, key: r.key, items: r.items) }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(GlassTile(tint: nil, radius: 12))
-                        }
+                    VStack(alignment: .leading, spacing: 0) {
+                        section("Today", today)
+                        section("Earlier", earlier)
                     }
                 }
             }
         }
+        .onDisappear { seenAt = Date().timeIntervalSince1970 }
         .onChange(of: rows.map(\.id)) { _, ids in if let p = person, !ids.contains(p) { person = nil } }
+    }
+
+    /// N13: All / People / Apps, and Clear all.
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(Array(["All", "People", "Apps"].enumerated()), id: \.offset) { i, t in
+                    Button { Haptics.tick(); withAnimation(Motion.content) { filter = i } } label: {
+                        Text(t).font(.system(size: 11, weight: filter == i ? .semibold : .medium))
+                            .foregroundStyle(filter == i ? Theme.ink : Theme.ink2)
+                            .padding(.horizontal, 10).frame(height: 20)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(filter == i ? 0.14 : 0)))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+            Spacer()
+            if !rows.isEmpty {
+                Button { Haptics.tick(); withAnimation(Motion.content) { store.clearAll(); person = nil } } label: {
+                    Text("Clear all").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ list: [Row]) -> some View {
+        if !list.isEmpty {
+            Text(title).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink3)
+                .padding(.leading, 8).padding(.top, 6).padding(.bottom, 2)
+            ForEach(list, id: \.id) { r in
+                FeedRow(group: r.group, key: r.key, items: r.items,
+                        avatar: NotificationStore.isPerson(r.group.bundle, r.items), quiet: true,
+                        unread: (r.items.first?.date.timeIntervalSince1970 ?? 0) > seenAt)
+                    .padding(.horizontal, 6)
+            }
+        }
     }
 
     private func header(_ t: String, _ n: Int) -> some View {
@@ -1784,6 +1809,8 @@ struct FeedRow: View {
     let items: [NotificationItem]
     var avatar = false
     var startOpen = false
+    var quiet = false          // N13: small avatar, unread dot, count chip, white Reply
+    var unread = false
     @ObservedObject var store = NotificationStore.shared
     @State private var open = false
     @State private var hover = false
@@ -1796,25 +1823,38 @@ struct FeedRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: quiet ? .center : .top, spacing: 10) {
+                if quiet {
+                    Circle().fill(Color(red: 0.04, green: 0.52, blue: 1)).frame(width: 6, height: 6).opacity(unread ? 1 : 0)
+                }
                 Group {
-                    if avatar { PersonAvatar(items: items, bundle: group.bundle, name: name, size: 34) }
+                    if avatar { PersonAvatar(items: items, bundle: group.bundle, name: name, size: quiet ? 28 : 34) }
                     else if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable() }
                     else { RoundedRectangle(cornerRadius: 7).fill(Theme.btnSec) }
                 }
-                .frame(width: avatar ? 34 : 30, height: avatar ? 34 : 30)
-                .scaleEffect(hover ? 1.08 : 1)
-                .shadow(color: .black.opacity(hover ? 0.35 : 0), radius: 4, y: 2)
-                VStack(alignment: .leading, spacing: 2) {
+                .frame(width: quiet ? 28 : (avatar ? 34 : 30), height: quiet ? 28 : (avatar ? 34 : 30))
+                .scaleEffect(hover && !quiet ? 1.08 : 1)
+                .shadow(color: .black.opacity(hover && !quiet ? 0.35 : 0), radius: 4, y: 2)
+                VStack(alignment: .leading, spacing: quiet ? 1 : 2) {
                     HStack(spacing: 6) {
+                        if quiet {
+                            HStack(spacing: 5) {
+                                Text(avatar || name == group.appName ? name : group.appName).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                                if items.count > 1 {
+                                    Text("\(items.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink)
+                                        .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Color.white.opacity(0.14)))
+                                }
+                            }
+                        } else {
                         (avatar ? (Text(name).foregroundStyle(Theme.ink) + Text(items.count > 1 ? "  \(items.count) new" : "").foregroundStyle(Theme.green).font(.system(size: 10.5, weight: .bold)))
                                 : (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink)))
                             .font(Theme.md(.semibold)).lineLimit(1)
+                        }
                         Spacer(minLength: 6)
                         if let s = sent {
                             Text(s).font(Theme.sm(.semibold)).foregroundStyle(Theme.green).transition(.opacity)
                         } else if hover || replying {
-                            rowButton("Reply", "arrowshape.turn.up.left.fill") { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } }
+                            rowButton("Reply", quiet ? nil : "arrowshape.turn.up.left.fill", primary: quiet) { withAnimation(Motion.content) { replying.toggle(); if replying { focused = true } } }
                             rowButton("Open", nil) { store.open(items[0]) }
                             rowButton(nil, "xmark") { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } }
                                 .help("Clear")
@@ -1840,7 +1880,10 @@ struct FeedRow: View {
                         .padding(.top, 4)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                     }
-                    if !open {
+                    if !open && quiet {
+                        Text(items.prefix(3).map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
+                            .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
+                    } else if !open {
                         (Text(items[0].body.isEmpty ? items[0].subtitle : items[0].body).foregroundStyle(Theme.ink2)
                          + Text(items.count > 1 ? "  +\(items.count - 1) more" : "").foregroundStyle(Theme.ink).fontWeight(.semibold))
                             .font(Theme.sm()).lineLimit(1)
@@ -1862,9 +1905,9 @@ struct FeedRow: View {
             }
         }
         .onAppear { if startOpen && items.count > 1 { open = true } }
-        .padding(.vertical, 8)
-        .padding(.horizontal, 6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(hover ? 0.07 : 0)))
+        .padding(.vertical, quiet ? 6 : 8)
+        .padding(.horizontal, quiet ? 8 : 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(hover ? (quiet ? 0.055 : 0.07) : 0)))
         .padding(.horizontal, -6)
         .contentShape(Rectangle())
         .onTapGesture { if items.count > 1 { withAnimation(Motion.content) { open.toggle() } } else { store.open(items[0]) } }
@@ -1877,15 +1920,15 @@ struct FeedRow: View {
     }
 
     /// Small 20pt-tall pill so hovering never changes the row's height.
-    private func rowButton(_ title: String?, _ icon: String?, _ action: @escaping () -> Void) -> some View {
+    private func rowButton(_ title: String?, _ icon: String?, primary: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { Image(systemName: icon).font(.system(size: 9, weight: .bold)) }
                 if let title { Text(title).font(.system(size: 10.5, weight: .semibold)) }
             }
-            .padding(.horizontal, title == nil ? 6 : 8).frame(height: 20)
-            .foregroundStyle(Theme.ink)
-            .background(Capsule().fill(Color.white.opacity(0.12)))
+            .padding(.horizontal, title == nil ? 6 : 9).frame(height: quiet ? 22 : 20)
+            .foregroundStyle(primary ? Color.black : Theme.ink)
+            .background(RoundedRectangle(cornerRadius: quiet ? 6 : 10, style: .continuous).fill(primary ? Color.white : Color.white.opacity(0.12)))
             .fixedSize()
         }
         .buttonStyle(PressableStyle())
