@@ -311,6 +311,11 @@ struct IslandView: View {
                     .transition(.opacity)
             }
         }
+        .background(alignment: .bottom) {
+            if appearance.style == .mix && state.expanded && live.sorted.count > 1 {
+                StackPeek(count: live.sorted.count, width: size.width).offset(y: 22).transition(.opacity)
+            }
+        }
         .shadow(color: state.expanded ? .black.opacity(0.5)
                                       : tint.color.opacity(isActive ? (breathe ? 0.45 : 0.22) : 0),
                 radius: state.expanded ? 18 : (breathe ? 12 : 8), y: state.expanded ? 8 : 5)
