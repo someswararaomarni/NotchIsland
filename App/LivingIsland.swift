@@ -343,7 +343,13 @@ struct AgentCard: View {
             Button { ActivityCenter.shared.remove(activity.id) } label: { Label("Dismiss", systemImage: "xmark") }
                 .buttonStyle(SecondaryButtonStyle())
             Spacer()
-            if let r = usage.snap.resetsAt {
+            if let f = PlanLimits.shared.five {
+                HStack(spacing: 5) {
+                    Image(systemName: "gauge.with.dots.needle.67percent").font(.system(size: 10))
+                    Text("5h \(Int(f.percent.rounded()))%" + (f.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
+                }
+                .font(.system(size: 10.5, weight: .medium)).foregroundStyle(PlanLimits.color(f.percent))
+            } else if let r = usage.snap.resetsAt {
                 HStack(spacing: 5) {
                     Image(systemName: "clock.arrow.circlepath").font(.system(size: 10))
                     Text("\(AIUsage.fmt(usage.snap.windowTokens)) this window · resets \(r.formatted(date: .omitted, time: .shortened))")
@@ -726,7 +732,7 @@ struct ToolTile {
             let u = AIUsage.shared.snap
             let waiting = ActivityCenter.shared.activities.contains { $0.kind == .agent && $0.needsInput }
             return ToolTile(icon: "sparkle", color: Color(red: 0.85, green: 0.47, blue: 0.34), title: "AI agents",
-                            sub: waiting ? "Waiting for you" : (u.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(u.windowTokens))" } ?? "Usage and sessions"))
+                            sub: waiting ? "Waiting for you" : PlanLimits.shared.five.map { "5h \(Int($0.percent.rounded()))%" + (PlanLimits.shared.seven.map { " · 7d \(Int($0.percent.rounded()))%" } ?? "") } ?? (u.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(u.windowTokens))" } ?? "Usage and sessions"))
         case .system:
             let m = SystemMonitor.shared
             let b = m.battery

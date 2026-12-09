@@ -111,6 +111,7 @@ final class ActivityCenter: ObservableObject {
     func resolvedElsewhere(_ id: String) {
         guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
         respond(.terminal)
+        ApprovalLog.shared.add("Answered in Claude, card closed")
         update(id) { $0.permissionPending = false; $0.needsInput = false; $0.approval = nil; $0.detail = nil }
     }
     var hasPending: Set<String> { Set(pendingPermissions.keys) }
@@ -118,6 +119,12 @@ final class ActivityCenter: ObservableObject {
     func answer(_ id: String, _ a: PermissionAnswer) {
         guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
         respond(a)
+        switch a {
+        case .allow: ApprovalLog.shared.add("Allowed from the island")
+        case .allowAlways: ApprovalLog.shared.add("Always allowed from the island")
+        case .deny(let n): ApprovalLog.shared.add(n.map { "Sent back: \($0)" } ?? "Denied from the island")
+        case .terminal: ApprovalLog.shared.add("Handed to the terminal")
+        }
         update(id) {
             $0.permissionPending = false
             $0.needsInput = false

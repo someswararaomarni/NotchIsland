@@ -11,9 +11,11 @@ Last updated: 8 Dec 2026 (after 1.4.1)
   - WhatsApp: notifications only carry a private `@lid` id, so the island opens WhatsApp, searches the chat by name and pastes. Rebuilt to fill fields via Accessibility and post keys only to WhatsApp; not yet confirmed working.
   - Group chats: name matching may pick the wrong chat.
   - Other apps: reply is copied and the app opened (no send).
+  - Reply test mode (Settings) types the WhatsApp reply without pressing Return, for safe testing.
+- **Claude approvals**: Settings now lists the last 4 outcomes (Allowed / Sent back / Answered in Claude). Use it to confirm the next two items.
 - **Claude approvals answered in the terminal**: the card closes when Claude hangs up the request; assumes Claude cancels the hook when you answer there. Confirm in a real session.
 - **Quick-reason guidance**: Claude decides how to act on it; confirm it keeps working after "Explain first", "Not now" etc.
-- **Plan-limit percentages** (5h / 7d % like notchone): needs Claude Code's login from the Keychain and Anthropic's usage endpoint. Opt-in switch, user approval required.
+- **Plan-limit percentages**: built (opt-in in Settings › Claude plan limits). Not yet confirmed: the usage endpoint's answer format and the Keychain item name were not verified on the dev Mac.
 - **Codex limits**: parse `rate_limits` from `~/.codex/sessions` (Codex not installed on dev Mac).
 - **Scrolling capture**: `App/ScrollCapture.swift` exists, not wired in (on hold).
 - **Light mode**: removed; some views still have hard-coded white text if it ever returns.

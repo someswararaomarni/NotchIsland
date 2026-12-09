@@ -303,6 +303,7 @@ final class AIUsage: ObservableObject {
 /// AI page: usage for the current 5-hour window and the week, plus every running agent session.
 struct AIPage: View {
     @ObservedObject var u = AIUsage.shared
+    @ObservedObject var plan = PlanLimits.shared
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject private var tint = Tint.shared
     private let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
@@ -315,27 +316,34 @@ struct AIPage: View {
                 sessionsTile
             }
         }
-        .onAppear { u.watch() }
-        .onDisappear { u.unwatch() }
+        .onAppear { u.watch(); plan.watch() }
+        .onDisappear { u.unwatch(); plan.unwatch() }
     }
 
     private var windowTile: some View {
         let s = u.snap
         let left = s.resetsAt.map { max(0, $0.timeIntervalSinceNow) } ?? 0
-        let progress = s.windowStart == nil ? 0 : 1 - left / (5 * 3600)
+        let five = plan.five
+        let progress = five.map { $0.percent / 100 } ?? (s.windowStart == nil ? 0 : 1 - left / (5 * 3600))
+        let ringColor = five.map { PlanLimits.color($0.percent) } ?? claude
         return VStack(alignment: .leading, spacing: 8) {
             label("5-hour window", "clock.arrow.circlepath")
             HStack(spacing: 14) {
-                ProgressRing(progress: progress, color: claude, size: 84, line: 8) {
+                ProgressRing(progress: progress, color: ringColor, size: 84, line: 8) {
                     VStack(spacing: 1) {
-                        Text(!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens)))
+                        Text(five.map { "\(Int($0.percent.rounded()))%" } ?? (!u.loaded ? "…" : (s.windowStart == nil ? "–" : AIUsage.fmt(s.windowTokens))))
                             .font(.system(size: 21, weight: .bold, design: .rounded)).monospacedDigit()
                             .contentTransition(.numericText())
-                        Text("tokens").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.ink2)
+                        Text(five == nil ? "tokens" : "used").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.ink2)
                     }
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    if let r = s.resetsAt {
+                    if let f = five, let r = f.resetsAt {
+                        Text("Resets in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                        Text(PlanLimits.resetText(r, long: false)).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text("at \(r.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(s.windowTokens)) tokens")
+                            .font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                    } else if let r = s.resetsAt {
                         Text("Resets in").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
                         Text(dur(left)).font(.system(size: 19, weight: .bold, design: .rounded)).monospacedDigit()
                         Text("at \(r.formatted(date: .omitted, time: .shortened)) · \(s.windowMessages) replies")
@@ -345,6 +353,15 @@ struct AIPage: View {
                         Text("Starts with your next message").font(.system(size: 11)).foregroundStyle(Theme.ink2)
                     }
                 }
+            }
+            if !plan.enabled {
+                Button { plan.enabled = true } label: {
+                    Label("Show plan limits", systemImage: "gauge.with.dots.needle.67percent").font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(.plain).foregroundStyle(claude)
+                .help("Reads Claude Code's login from your Keychain (macOS asks once) to show your 5-hour and 7-day limits")
+            } else if case .needsLogin = plan.state {
+                Text("Sign in to Claude Code to see limits").font(.system(size: 10.5)).foregroundStyle(Theme.orange)
             }
             Spark(values: s.perHour.map(Double.init), color: claude, max: nil).frame(height: 26)
             HStack {
@@ -365,6 +382,20 @@ struct AIPage: View {
         let s = u.snap
         let mx = max(s.perDay.max() ?? 1, 1)
         return VStack(alignment: .leading, spacing: 6) {
+            if let w = plan.seven {
+                HStack(spacing: 8) {
+                    Text("7-day limit").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.1))
+                            Capsule().fill(PlanLimits.color(w.percent)).frame(width: g.size.width * w.percent / 100)
+                        }
+                    }
+                    .frame(height: 6)
+                    Text("\(Int(w.percent.rounded()))%").font(.system(size: 13, weight: .bold, design: .rounded)).monospacedDigit()
+                    if let r = w.resetsAt { Text("resets \(PlanLimits.resetText(r, long: true))").font(.system(size: 10.5)).foregroundStyle(Theme.ink3) }
+                }
+            }
             HStack(alignment: .firstTextBaseline) {
                 label("Last 7 days", "chart.bar.fill")
                 Spacer()

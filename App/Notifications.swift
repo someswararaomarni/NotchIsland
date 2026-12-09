@@ -299,6 +299,10 @@ enum ReplyService {
                             paste(text)
                         }
                         q.asyncAfter(deadline: .now() + 0.4) {
+                            if UserDefaults.standard.bool(forKey: "replyDryRun") {   // test mode: leave it typed, don't send
+                                pb.clearContents(); if let saved { pb.setString(saved, forType: .string) }
+                                done(.prefilled); return
+                            }
                             key(36)                           // Return: send
                             q.asyncAfter(deadline: .now() + 0.5) {
                                 pb.clearContents(); if let saved { pb.setString(saved, forType: .string) }
