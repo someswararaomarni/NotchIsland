@@ -869,59 +869,29 @@ struct ToolTileView: View {
         return nil
     }
 
+    @ObservedObject private var vault = VaultStore.shared
+    @ObservedObject private var sys = SystemMonitor.shared
+
     var body: some View {
         let t = ToolTile.make(page)
-        let tileColor = t.color == .white ? tint.color : t.color
+        let c = t.color == .white ? tint.color : t.color
         Button(action: open) {
-            ZStack(alignment: .bottomLeading) {
-                // background: picture, else a gentle tint of the tool's colour
-                if hasPicture {
-                    Color.clear.overlay { picture }.clipped()
-                    LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0), .init(color: .black.opacity(0.35), location: 0.4), .init(color: .black.opacity(0.82), location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                } else {
-                    LinearGradient(colors: [tileColor.opacity(live ? 0.22 : 0.13), Color.white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Image(systemName: t.icon).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 18, height: 18)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tileColor))
-                        Text(t.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if page == .notifications, notes.total > 0 {
-                            Text("\(notes.total)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                                .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: t.icon).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(c))
+                    Text(t.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
                     Spacer(minLength: 4)
-                    let same = headline(t) == t.title
-                    Text(same ? subline(t) : headline(t)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(same && !live ? 0.8 : 1)).lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(same ? "" : subline(t)).font(page == .clipboard && !clip.items.isEmpty ? .system(size: 10.5, design: .monospaced) : .system(size: 10.5))
-                            .foregroundStyle(.white.opacity(0.72)).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if let a = action {
-                            Button { Haptics.tick(); a.run() } label: {
-                                Group {
-                                    if let i = a.icon { Image(systemName: i).font(.system(size: 9.5, weight: .bold)) }
-                                    else { Text(a.label).font(.system(size: 10, weight: .semibold)) }
-                                }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, a.icon == nil ? 8 : 0).frame(minWidth: 22).frame(height: 20)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.ultraThinMaterial))
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.15)))
-                                .fixedSize()
-                            }
-                            .buttonStyle(PressableStyle())
-                        }
-                    }
+                    accessory(c)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 9)
+                Spacer(minLength: 6)
+                widget(t, c)
             }
-            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(live ? 0.16 : 0.07), lineWidth: 0.5))
+            .padding(.horizontal, 11).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(live ? 0.075 : 0.045)))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(live ? 0.12 : 0.06), lineWidth: 0.5))
             .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(TileStyle())
@@ -940,6 +910,135 @@ struct ToolTileView: View {
             }
         }
     }
+    // MARK: C2 mini widgets
+
+    @ViewBuilder private func accessory(_ c: Color) -> some View {
+        switch page {
+        case .music where music.playing: Equalizer().scaleEffect(0.75).frame(height: 14)
+        case .notifications where notes.total > 0:
+            Text("\(notes.total)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 6).frame(height: 16).background(Capsule().fill(Theme.red))
+        case .calendar:
+            if let e = nextEvent { Text(e.startDate.formatted(date: .omitted, time: .shortened)).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7)) }
+        case .screenshots where !shots.recent.isEmpty:
+            Text("\(shots.recent.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+        default:
+            if let a = action {
+                Button { Haptics.tick(); a.run() } label: {
+                    Group {
+                        if let i = a.icon { Image(systemName: i).font(.system(size: 9, weight: .bold)) }
+                        else { Text(a.label).font(.system(size: 10.5, weight: .semibold)) }
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, a.icon == nil ? 7 : 0).frame(minWidth: 20).frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.12)))
+                    .fixedSize()
+                }
+                .buttonStyle(PressableStyle())
+            }
+        }
+    }
+
+    private func bar(_ p: Double, _ c: Color) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.11))
+                Capsule().fill(c).frame(width: g.size.width * max(0, min(1, p)))
+            }
+        }
+        .frame(height: 3)
+    }
+
+    private func title(_ s: String, _ dim: Bool = false) -> some View {
+        Text(s).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.white.opacity(dim ? 0.6 : 1)).lineLimit(1)
+    }
+    private func line(_ s: String) -> some View {
+        Text(s).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+    }
+
+    @ViewBuilder private func widget(_ t: ToolTile, _ c: Color) -> some View {
+        switch page {
+        case .music where !music.title.isEmpty:
+            HStack(spacing: 8) {
+                Artwork(url: music.artworkURL, size: 26, radius: 6, site: music.site)
+                VStack(alignment: .leading, spacing: 0) { title(music.title); line(music.artist.isEmpty ? music.app : music.artist) }
+            }
+            bar(music.duration > 0 ? music.shownPosition / music.duration : 0, c).padding(.top, 6)
+        case .notifications where !notes.groups.isEmpty:
+            let latest = notes.groups.flatMap(\.items).sorted { $0.date > $1.date }
+            let senders = Array(NSOrderedSet(array: latest.map { $0.title.isEmpty ? $0.chatKey : $0.title }).array as? [String] ?? []).prefix(3)
+            HStack(spacing: 8) {
+                HStack(spacing: -8) {
+                    ForEach(Array(senders.enumerated()), id: \.offset) { _, n in
+                        let items = latest.filter { ($0.title.isEmpty ? $0.chatKey : $0.title) == n }
+                        PersonAvatar(items: items, bundle: items.first?.bundle ?? "", name: n, size: 26, badge: false)
+                            .overlay(Circle().strokeBorder(Color(white: 0.09), lineWidth: 2))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title(senders.joined(separator: ", "))
+                    line(latest.first.map { $0.body.isEmpty ? $0.subtitle : $0.body } ?? "")
+                }
+            }
+        case .calendar:
+            if let e = nextEvent {
+                title(e.title ?? "Event")
+                let mins = max(0, Int(e.startDate.timeIntervalSinceNow / 60))
+                HStack(spacing: 6) {
+                    bar(e.startDate <= Date() ? 1 : 1 - Double(min(mins, 120)) / 120, c)
+                    Text(e.startDate <= Date() ? "now" : (mins >= 60 ? "\(mins / 60) h" : "\(mins) m"))
+                        .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.6)).fixedSize()
+                }
+                .padding(.top, 6)
+            } else { title("Nothing upcoming", true) }
+        case .screenshots where !shots.recent.isEmpty:
+            HStack(spacing: 5) {
+                ForEach(Array(shots.recent.prefix(3).enumerated()), id: \.offset) { _, u in
+                    Color.clear.overlay {
+                        if let img = NotificationStore.image(at: u.path) { Image(nsImage: img).resizable().scaledToFill() }
+                    }
+                    .frame(height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                }
+            }
+        case .vault where !vault.files.isEmpty:
+            HStack(spacing: 4) {
+                ForEach(vault.files.prefix(2), id: \.self) { u in
+                    Text(u.lastPathComponent).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        .padding(.horizontal, 7).frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.12)))
+                }
+                if vault.files.count > 2 {
+                    Text("+\(vault.files.count - 2)").font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 6).frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.12)))
+                }
+            }
+            .foregroundStyle(.white)
+        case .clipboard where !clip.items.isEmpty:
+            Text(subline(t)).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Color(red: 0.9, green: 0.84, blue: 1))
+                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.35)))
+        case .focus:
+            HStack(spacing: 8) {
+                ProgressRing(progress: pomo.isActive ? pomo.progress : 0, color: c, size: 26, line: 3) { EmptyView() }
+                VStack(alignment: .leading, spacing: 0) {
+                    title(pomo.isActive ? pomo.clock : "\(pomo.focusMinutes):00")
+                    line(pomo.isActive ? (pomo.running ? "Focusing" : "Paused") : "Ready")
+                }
+            }
+        case .system:
+            title("CPU \(Int(sys.cpu * 100))%")
+            bar(sys.cpu, c).padding(.top, 6)
+        default:
+            let same = headline(t) == t.title
+            title(same ? subline(t) : headline(t), same && !live)
+            if !same { line(subline(t)) }
+        }
+    }
+
 }
 
 struct Hub: View {
