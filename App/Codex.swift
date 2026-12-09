@@ -177,32 +177,54 @@ enum CodexSetup {
         FileManager.default.fileExists(atPath: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex").path)
             || ["/opt/homebrew/bin/codex", "/usr/local/bin/codex"].contains { FileManager.default.fileExists(atPath: $0) }
     }
-    static var isInstalled: Bool { (try? String(contentsOf: configURL))?.contains(marker) ?? false }
-    static var hasOtherNotify: Bool {
-        guard let t = try? String(contentsOf: configURL) else { return false }
-        return t.components(separatedBy: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("notify") && !$0.contains(marker) }
+    /// Codex reads Claude-style hooks from ~/.codex/hooks.json; we add ours next to anything already there.
+    static var hooksURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/hooks.json") }
+    static var isInstalled: Bool {
+        guard let t = try? String(contentsOf: hooksURL) else { return false }
+        return t.contains("agent=codex")
     }
+    static let events = ["PermissionRequest", "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"]
+    static let eventCommand = "curl -s -m 1 -X POST --data-binary @- \"http://127.0.0.1:\(LocalServer.port)/hook/claude?agent=codex&app=${__CFBundleIdentifier}\" >/dev/null 2>&1 || true"
+    static let permissionCommand = "curl -s -m 590 -X POST --data-binary @- \"http://127.0.0.1:\(LocalServer.port)/hook/claude-permission?agent=codex&app=${__CFBundleIdentifier}\" 2>/dev/null || true"
 
-    enum SetupError: LocalizedError {
-        case otherNotify
-        var errorDescription: String? { "Your config.toml already has a notify command; NotchIsland won't replace it. Progress still shows from session logs." }
-    }
-
-    /// Adds our notify line at the top (TOML top-level keys must come before any [table]). Backs up first.
+    /// Adds our hooks to ~/.codex/hooks.json (backup kept). Doesn't touch config.toml.
     static func install() throws {
+        try? uninstall()
         let fm = FileManager.default
-        try fm.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let text = (try? String(contentsOf: configURL)) ?? ""
-        if isInstalled { return }
-        if hasOtherNotify { throw SetupError.otherNotify }
-        if !text.isEmpty { try text.write(to: configURL.appendingPathExtension("notchisland-backup"), atomically: true, encoding: .utf8) }
-        try (notifyLine + "\n" + text).write(to: configURL, atomically: true, encoding: .utf8)
+        try fm.createDirectory(at: hooksURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var root: [String: Any] = [:]
+        if let data = try? Data(contentsOf: hooksURL) {
+            try data.write(to: hooksURL.appendingPathExtension("notchisland-backup"))
+            root = (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        }
+        var hooks = root["hooks"] as? [String: Any] ?? [:]
+        for e in events {
+            let entry: [String: Any] = e == "PermissionRequest"
+                ? ["type": "command", "command": permissionCommand, "timeout": 600]
+                : ["type": "command", "command": eventCommand]
+            var groups = hooks[e] as? [[String: Any]] ?? []
+            var g: [String: Any] = ["hooks": [entry]]
+            if ["PreToolUse", "PostToolUse", "PermissionRequest"].contains(e) { g["matcher"] = "*" }
+            groups.append(g)
+            hooks[e] = groups
+        }
+        root["hooks"] = hooks
+        try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            .write(to: hooksURL, options: .atomic)
     }
 
     static func uninstall() throws {
-        guard let text = try? String(contentsOf: configURL) else { return }
-        let kept = text.components(separatedBy: "\n").filter { !$0.contains(marker) }.joined(separator: "\n")
-        try kept.write(to: configURL, atomically: true, encoding: .utf8)
+        guard let data = try? Data(contentsOf: hooksURL),
+              var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var hooks = root["hooks"] as? [String: Any] else { return }
+        for (e, v) in hooks {
+            guard let groups = v as? [[String: Any]] else { continue }
+            let kept = groups.filter { g in !((g["hooks"] as? [[String: Any]])?.contains { ($0["command"] as? String)?.contains("agent=codex") == true } ?? false) }
+            hooks[e] = kept.isEmpty ? nil : kept
+        }
+        root["hooks"] = hooks
+        try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            .write(to: hooksURL, options: .atomic)
     }
 }
 
@@ -218,8 +240,8 @@ struct CodexSetupRow: View {
                 .foregroundStyle(installed ? Tint.shared.onAccent : Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Codex live activity").font(.system(size: 13, weight: .bold))
-                Text(message ?? (installed ? "Connected: steps, approvals and “done” show in the island"
-                                           : CodexSetup.isCodexInstalled ? "Adds a notify line to ~/.codex/config.toml (backup kept)"
+                Text(message ?? (installed ? "Connected: steps, Allow / Deny and “done” show in the island"
+                                           : CodexSetup.isCodexInstalled ? "Adds hooks to ~/.codex/hooks.json (backup kept)"
                                                                          : "Install the Codex CLI first; progress shows automatically"))
                     .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
             }

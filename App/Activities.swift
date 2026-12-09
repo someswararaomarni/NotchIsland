@@ -156,13 +156,13 @@ enum ClaudeHookMapper {
         let center = ActivityCenter.shared
         let event = json["hook_event_name"] as? String ?? ""
         let session = json["session_id"] as? String ?? "claude"
-        let id = "claude-" + session
+        let id = prefix(json) + session
         let cwd = json["cwd"] as? String ?? ""
         let project = URL(fileURLWithPath: cwd).lastPathComponent
 
         func base() -> LiveActivity {
             center.activities.first { $0.id == id } ??
-            LiveActivity(id: id, kind: .agent, title: "Claude Code", subtitle: project,
+            LiveActivity(id: id, kind: .agent, title: isCodex(json) ? "Codex" : "Claude Code", subtitle: project,
                          icon: "sparkle", color: Theme.orange,
                          appBundleID: (json["_app"] as? String) ?? terminalBundle())
         }
@@ -224,10 +224,10 @@ enum ClaudeHookMapper {
     static func handlePermission(_ json: [String: Any], respond: @escaping (Data) -> Void) {
         let center = ActivityCenter.shared
         let session = json["session_id"] as? String ?? "claude"
-        let id = "claude-" + session
+        let id = prefix(json) + session
         let project = URL(fileURLWithPath: json["cwd"] as? String ?? "").lastPathComponent
         var a = center.activities.first { $0.id == id } ??
-            LiveActivity(id: id, kind: .agent, title: "Claude Code", subtitle: project, icon: "sparkle",
+            LiveActivity(id: id, kind: .agent, title: isCodex(json) ? "Codex" : "Claude Code", subtitle: project, icon: "sparkle",
                          color: Theme.orange, appBundleID: (json["_app"] as? String) ?? terminalBundle())
         a.needsInput = true
         a.permissionPending = true
@@ -257,6 +257,9 @@ enum ClaudeHookMapper {
         }
         center.upsert(a)
     }
+
+    static func isCodex(_ j: [String: Any]) -> Bool { (j["_agent"] as? String) == "codex" }
+    static func prefix(_ j: [String: Any]) -> String { isCodex(j) ? "codexcli-" : "claude-" }
 
     /// Quick-reply reasons become clear instructions so Claude carries on instead of stopping.
     static func guidance(for reason: String) -> String {
@@ -293,7 +296,7 @@ enum ClaudeHookMapper {
         let tool = json["tool_name"] as? String ?? "Tool"
         let input = json["tool_input"] as? [String: Any] ?? [:]
         var a = Approval(kind: .other, tool: tool)
-        a.canAlwaysAllow = !((json["permission_suggestions"] as? [Any]) ?? []).isEmpty
+        a.canAlwaysAllow = !isCodex(json) && !((json["permission_suggestions"] as? [Any]) ?? []).isEmpty
         switch tool {
         case "Bash":
             a.kind = .command; a.command = input["command"] as? String; a.reason = input["description"] as? String
@@ -420,10 +423,11 @@ final class LocalServer {
                 else if req.path.hasPrefix("/hook/claude-permission") {
                     // Held approval: if Claude hangs up (you answered in the terminal), close the island's card right away.
                     let session = ((try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any])?["session_id"] as? String ?? "claude"
+                    let pre = req.path.contains("agent=codex") ? "codexcli-" : "claude-"
                     Self.watchHangUp(conn) {
                         guard !sent else { return }
                         sent = true
-                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere("claude-" + session) }
+                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere(pre + session) }
                     }
                 }
             } else if done || error != nil || buf.count > (1 << 20) {
@@ -467,6 +471,7 @@ final class LocalServer {
         if let app = comps?.queryItems?.first(where: { $0.name == "app" })?.value, !app.isEmpty {
             json["_app"] = app
         }
+        if comps?.queryItems?.first(where: { $0.name == "agent" })?.value == "codex" { json["_agent"] = "codex" }
         if path == "/debug/update-check", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
             DispatchQueue.main.async { Updater.shared.checkInBackground() }
             return false
@@ -476,6 +481,11 @@ final class LocalServer {
             return false
         }
         // Debug only (NI_PIN set): simulate pressing Allow/Deny.
+        if path == "/debug/pending", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
+            let ids = DispatchQueue.main.sync { Array(ActivityCenter.shared.hasPending) }
+            reply((try? JSONSerialization.data(withJSONObject: ids)) ?? Data("[]".utf8))
+            return true
+        }
         if path == "/debug/answer", ProcessInfo.processInfo.environment["NI_PIN"] != nil {
             let id = json["id"] as? String ?? ""
             let a: ActivityCenter.PermissionAnswer = (json["a"] as? String) == "deny" ? .deny(json["note"] as? String) : (json["a"] as? String) == "terminal" ? .terminal : ((json["a"] as? String) == "always" ? .allowAlways : .allow)
@@ -497,7 +507,7 @@ final class LocalServer {
             }
             // Safety net: if nobody answers in ~9 minutes, let Claude ask in the terminal.
             DispatchQueue.main.asyncAfter(deadline: .now() + 540) {
-                let id = "claude-" + (j["session_id"] as? String ?? "claude")
+                let id = ClaudeHookMapper.prefix(j) + (j["session_id"] as? String ?? "claude")
                 ActivityCenter.shared.answer(id, .terminal)
             }
             return true
