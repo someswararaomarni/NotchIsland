@@ -277,7 +277,7 @@ struct WeatherScene: View {
                 .shadow(color: .black.opacity(0.25), radius: 6)
                 Spacer(minLength: 6)
                 HStack(spacing: 7) {
-                    tile("cloud.fill", "Processor", "\(Int(m.cpu * 100))%", bar: m.cpu)
+                    tile("cloud.fill", "Processor", "\(Int(m.cpu * 100))%", sub: "\(m.cores.count) cores · \(m.cores.filter { $0 > 0.25 }.count) busy")
                     tile("memorychip", "Memory", Fmt.bytes(m.memUsed), sub: m.pressure > 1 ? "pressure high" : "pressure normal")
                     tile("arrow.down", "Network", Fmt.rate(m.down), sub: "↑ " + Fmt.rate(m.up))
                     tile(m.battery.charging ? "bolt.fill" : "sun.max.fill", "Battery", m.battery.present ? "\(m.battery.percent)%" : "—",
@@ -301,7 +301,7 @@ struct WeatherScene: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial).opacity(0.7))
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
