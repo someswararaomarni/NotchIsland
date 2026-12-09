@@ -12,6 +12,7 @@ struct NotificationItem: Identifiable, Hashable {
     var thread: String = ""   // conversation: the app's thread id, else the title (WhatsApp: chat name)
     var imagePath: String = ""  // picture the app attached (WhatsApp: the sender's photo)
     var isMessage = false       // the app marked it as a message from a person
+    var groupName: String = ""   // group chats (WhatsApp): the group's name; the title is then the sender
     var mediaPath: String = ""  // a second attachment: the photo or sticker itself
     var seq: Int = 0            // delivery order (record id) to break ties between same-second messages
 
@@ -52,6 +53,9 @@ struct NotificationItem: Identifiable, Hashable {
         while let c = u.first, c.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x2000) }) || c == " " { u = u.dropFirst() }
         return u.isEmpty ? t : String(u)
     }
+
+    /// Who sent it inside a chat: the sender in a group, else the subtitle apps sometimes use.
+    var sender: String { groupName.isEmpty ? subtitle : title }
 
     var chatKey: String { thread.isEmpty ? title : thread }
 }
@@ -139,6 +143,24 @@ final class NotificationStore: ObservableObject {
     }
     private static var imageCache: [String: NSImage] = [:]
     /// Finds `intents-remote-image-proxy:?proxyIdentifier=X` in a communication context and maps it to its file.
+    /// The conversation's name when it's a group (more than one recipient), from the communication context.
+    static func groupName(_ ctx: Data) -> String? {
+        guard let pl = try? PropertyListSerialization.propertyList(from: ctx, format: nil),
+              let objs = (pl as? [String: Any])?["$objects"] as? [Any] else { return nil }
+        func deref(_ v: Any?) -> Any? {
+            guard let v else { return nil }
+            let d = "\(v)"   // CFKeyedArchiverUID prints as "<CFKeyedArchiverUID …>{value = N}"
+            if let r = d.range(of: "value = "), let n = Int(d[r.upperBound...].prefix { $0.isNumber }), n < objs.count { return objs[n] }
+            return v
+        }
+        for case let o as [String: Any] in objs where o["recipientCount"] != nil && o["sender"] != nil {
+            let count = (deref(o["recipientCount"]) as? NSNumber)?.intValue ?? 0
+            guard count > 1, let name = deref(o["displayName"]) as? String, !name.isEmpty, name != "$null" else { return nil }
+            return name
+        }
+        return nil
+    }
+
     static func proxiedImage(_ ctx: Data) -> String? {
         guard let pl = try? PropertyListSerialization.propertyList(from: ctx, format: nil),
               let objs = (pl as? [String: Any])?["$objects"] as? [Any] else { return nil }
@@ -208,7 +230,7 @@ final class NotificationStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let rec = sqlite3_column_int64(stmt, 0)
             let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "unknown"
-            var title = "", subtitle = "", body = "", thread = "", image = "", media = "", message = false
+            var title = "", subtitle = "", body = "", thread = "", image = "", media = "", group = "", message = false
             if let blob = sqlite3_column_blob(stmt, 2) {
                 let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 2)))
                 if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
@@ -221,6 +243,7 @@ final class NotificationStore: ObservableObject {
                         message = ((req["unct"] as? String) ?? "").contains("Messaging")
                         // Messaging apps (WhatsApp) pass the sender's photo through the system image proxy;
                         // then every attachment is the message's own media (sticker, photo), never the avatar.
+                        if let ctx = req["uncc"] as? Data { group = groupName(ctx) ?? "" }
                         if let ctx = req["uncc"] as? Data, let p = proxiedImage(ctx) {
                             image = p
                             media = atts.first ?? ""
@@ -238,7 +261,7 @@ final class NotificationStore: ObservableObject {
             // rec_id alone is reused by macOS after notifications are cleared, so add the delivery time.
             out.append(NotificationItem(id: "sys-\(rec)-\(Int(date.timeIntervalSinceReferenceDate))", bundle: bundle, title: title,
                                         subtitle: subtitle, body: body, date: date, thread: thread,
-                                        imagePath: image, isMessage: message, mediaPath: media, seq: Int(rec)))
+                                        imagePath: image, isMessage: message, groupName: group, mediaPath: media, seq: Int(rec)))
         }
         return (out, false)
     }

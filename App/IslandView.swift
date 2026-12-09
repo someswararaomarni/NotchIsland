@@ -1823,7 +1823,10 @@ struct FeedRow: View {
     @State private var sent: String?
     @FocusState private var focused: Bool
 
-    private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
+    private var name: String {
+        if let g = items.first?.groupName, !g.isEmpty { return g }
+        return items.first?.title.isEmpty == false ? items.first!.title : key
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1892,7 +1895,7 @@ struct FeedRow: View {
                         HStack(spacing: 4) {
                             if let g { Image(systemName: g.symbol).font(.system(size: 10, weight: .semibold)) }
                             Text(g != nil ? items[0].glyphText
-                                 : items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
+                                 : items.prefix(3).reversed().map { ($0.groupName.isEmpty ? "" : "\($0.title): ") + ($0.body.isEmpty ? $0.subtitle : $0.body) }.joined(separator: " · "))
                                 .font(.system(size: 12)).lineLimit(1)
                         }
                         .foregroundStyle(g?.missed == true ? Color(red: 1, green: 0.36, blue: 0.37) : Theme.ink2)
@@ -1901,10 +1904,10 @@ struct FeedRow: View {
                         let older = Array(items.reversed())
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(Array(older.enumerated()), id: \.element.id) { i, n in
-                                let prevSame = i > 0 && older[i - 1].subtitle == n.subtitle
-                                let nextSame = i < older.count - 1 && older[i + 1].subtitle == n.subtitle
-                                if !n.subtitle.isEmpty, !n.body.isEmpty, !prevSame {
-                                    Text(n.subtitle).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ink2)
+                                let prevSame = i > 0 && older[i - 1].sender == n.sender
+                                let nextSame = i < older.count - 1 && older[i + 1].sender == n.sender
+                                if !n.sender.isEmpty, !n.body.isEmpty, !prevSame {
+                                    Text(n.sender).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.ink2)
                                         .padding(.leading, 6).padding(.top, i == 0 ? 0 : 4)
                                 }
                                 ChatBubble(item: n, first: !prevSame, last: !nextSame)
@@ -2037,7 +2040,10 @@ struct ChatGroupView: View {
     @State private var open = false
     @ObservedObject var store = NotificationStore.shared
 
-    private var name: String { items.first?.title.isEmpty == false ? items.first!.title : key }
+    private var name: String {
+        if let g = items.first?.groupName, !g.isEmpty { return g }
+        return items.first?.title.isEmpty == false ? items.first!.title : key
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
