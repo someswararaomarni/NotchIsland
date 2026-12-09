@@ -1094,7 +1094,8 @@ struct ShotThumb: View {
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(hover ? 0.3 : 0.12)))
-            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h }; QuickLook.shared.hovered = h ? url : (QuickLook.shared.hovered == url ? nil : QuickLook.shared.hovered) }
+            .onTapGesture { QuickLook.shared.show(url, in: ScreenshotStore.shared.recent) }
             .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
     }
 
@@ -1177,6 +1178,9 @@ struct VaultTab: View {
                                         Button { vault.remove(url) } label: { Image(systemName: "xmark") }
                                             .buttonStyle(IconCircleStyle(size: 20)).padding(4)
                                     }
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { QuickLook.shared.show(url, in: vault.files) }
+                                    .onHover { h in QuickLook.shared.hovered = h ? url : (QuickLook.shared.hovered == url ? nil : QuickLook.shared.hovered) }
                                     .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                                 }
                             }
