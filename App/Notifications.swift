@@ -22,6 +22,28 @@ struct NotificationItem: Identifiable, Hashable {
         return nil
     }
 
+    /// I2 inline glyph: an SF Symbol for what kind of message this is, and whether it's a missed call (shown red).
+    var glyph: (symbol: String, missed: Bool)? {
+        let b = (body.isEmpty ? subtitle : body).lowercased()
+        if b.contains("missed") && b.contains("video") { return ("video.slash.fill", true) }
+        if b.contains("missed") && (b.contains("call") || b.contains("voice")) { return ("phone.down.fill", true) }
+        guard b.count < 60 else { return nil }
+        if b.contains("video call") { return ("video.fill", false) }
+        if b.contains("voice call") || b.contains("calling") { return ("phone.fill", false) }
+        if b.contains("location") { return ("mappin.and.ellipse", false) }
+        if b.contains("contact") { return ("person.crop.circle", false) }
+        if b.contains("poll") { return ("chart.bar.fill", false) }
+        switch mediaKind {
+        case "sticker": return ("face.smiling", false)
+        case "photo": return ("camera.fill", false)
+        case "gif": return ("play.square.fill", false)
+        case "video": return ("video.fill", false)
+        case "voice message", "audio": return ("mic.fill", false)
+        case "document": return ("doc.fill", false)
+        default: return nil
+        }
+    }
+
     var chatKey: String { thread.isEmpty ? title : thread }
 }
 

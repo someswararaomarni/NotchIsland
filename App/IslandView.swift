@@ -1884,8 +1884,14 @@ struct FeedRow: View {
                     }
                     if quiet && !open {
                         // Latest few, in the order they arrived.
-                        Text(items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
-                            .font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
+                        let g = items[0].glyph
+                        HStack(spacing: 4) {
+                            if let g { Image(systemName: g.symbol).font(.system(size: 10, weight: .semibold)) }
+                            Text(g != nil ? (items[0].body.isEmpty ? items[0].subtitle : items[0].body)
+                                 : items.prefix(3).reversed().map { $0.body.isEmpty ? $0.subtitle : $0.body }.joined(separator: " · "))
+                                .font(.system(size: 12)).lineLimit(1)
+                        }
+                        .foregroundStyle(g?.missed == true ? Color(red: 1, green: 0.36, blue: 0.37) : Theme.ink2)
                     } else if quiet {
                         // Expanded (E2): chat bubbles, oldest first; joined runs per sender, name above the first.
                         let older = Array(items.reversed())
@@ -2128,12 +2134,12 @@ struct ChatBubble: View {
                 Image(nsImage: img).resizable().scaledToFit()
                     .frame(maxWidth: item.mediaKind == "sticker" ? 84 : 150, maxHeight: item.mediaKind == "sticker" ? 84 : 110)
                     .clipShape(RoundedRectangle(cornerRadius: item.mediaKind == "sticker" ? 0 : 12, style: .continuous))
-            } else if let k = item.mediaKind {
+            } else if let g = item.glyph {
                 HStack(spacing: 5) {
-                    Image(systemName: icon(k)).font(.system(size: 11, weight: .semibold))
+                    Image(systemName: g.symbol).font(.system(size: 11, weight: .semibold))
                     Text(text).font(.system(size: 12.5))
                 }
-                .foregroundStyle(Theme.ink2)
+                .foregroundStyle(g.missed ? Color(red: 1, green: 0.36, blue: 0.37) : Theme.ink2)
                 .padding(.horizontal, 11).padding(.vertical, 5)
                 .background(shape.fill(Color(white: 0.15)))
             } else {
