@@ -26,7 +26,7 @@ enum LivingLayout {
                 if a.permissionPending, let ap = a.approval {
                     return CGSize(width: 680, height: ap.kind == .command ? 236 : 292)
                 }
-                if a.kind == .agent { return CGSize(width: 680, height: 266) }
+                if a.kind == .agent { return CGSize(width: 680, height: 236) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: LyricsStore.shared.showing ? 300 : 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
@@ -317,7 +317,7 @@ struct AgentCard: View {
 
     private var timeline: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ForEach(Array(activity.steps.suffix(4).enumerated()), id: \.element.id) { _, st in
+            ForEach(Array(activity.steps.suffix(3).enumerated()), id: \.element.id) { _, st in
                 HStack(spacing: 9) {
                     ZStack {
                         Circle().fill(st.state == .current ? accent.opacity(0.22) : Color.white.opacity(0.06)).frame(width: 22, height: 22)
@@ -330,7 +330,7 @@ struct AgentCard: View {
                     if st.state == .current { ProgressView().controlSize(.mini) }
                     else if st.state == .done { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green) }
                 }
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .move(edge: .top).combined(with: .opacity)))
             }
             if activity.steps.isEmpty {
                 HStack(spacing: 8) { ProgressView().controlSize(.mini); Text("Thinking…").font(.system(size: 12)).foregroundStyle(Theme.ink2) }
