@@ -971,10 +971,10 @@ struct Hub: View {
                 .buttonStyle(PressableStyle())
             }
             ScrollView(.vertical, showsIndicators: false) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(Array(config.visible.enumerated()), id: \.element) { i, p in
                     ToolTileView(page: p, index: i, appeared: appeared, compact: updater.available != nil) {
-                        GrowOrigin.anchor = UnitPoint(x: (Double(i % 4) + 0.5) / 4, y: i < 4 ? 0.3 : 0.8)
+                        GrowOrigin.anchor = UnitPoint(x: (Double(i % 3) + 0.5) / 3, y: i < 3 ? 0.3 : 0.8)
                         go(.detail(p))
                     }
                 }
