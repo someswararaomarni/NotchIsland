@@ -1,3 +1,4 @@
+import EventKit
 import SwiftUI
 
 // MARK: - Routes and sizes
@@ -816,27 +817,112 @@ struct ToolTileView: View {
         }
     }
 
+    @ObservedObject private var notes = NotificationStore.shared
+    @ObservedObject private var shots = ScreenshotStore.shared
+    @ObservedObject private var cal = CalendarStore.shared
+
+    private var nextEvent: EKEvent? { cal.events.first { $0.endDate > Date() } }
+
+    /// H9: a real picture behind the card when there is one.
+    @ViewBuilder private var picture: some View {
+        switch page {
+        case .music where !music.title.isEmpty:
+            Artwork(url: music.artworkURL, size: 200, radius: 0, site: music.site)
+        case .notifications:
+            if let img = notes.groups.lazy.flatMap(\.items).compactMap({ NotificationStore.image(at: $0.imagePath) }).first {
+                Image(nsImage: img).resizable().scaledToFill()
+            }
+        case .screenshots:
+            if let u = shots.recent.first, let img = NotificationStore.image(at: u.path) { Image(nsImage: img).resizable().scaledToFill() }
+        case .calendar:
+            if let e = nextEvent, let c = e.calendar?.color { LinearGradient(colors: [Color(nsColor: c), Color(nsColor: c).opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing) }
+        default: EmptyView()
+        }
+    }
+    private var hasPicture: Bool {
+        switch page {
+        case .music: return !music.title.isEmpty
+        case .notifications: return notes.groups.contains { $0.items.contains { !$0.imagePath.isEmpty } }
+        case .screenshots: return !shots.recent.isEmpty
+        case .calendar: return nextEvent != nil
+        default: return false
+        }
+    }
+
+    /// H10: one real action per card.
+    private var action: (label: String, icon: String?, run: () -> Void)? {
+        switch page {
+        case .music where !music.title.isEmpty:
+            return ("", music.playing ? "pause.fill" : "play.fill", { music.command("playpause") })
+        case .notifications:
+            if let n = notes.groups.first?.items.first { return ("Open", nil, { notes.open(n) }) }
+        case .calendar:
+            if let e = nextEvent, let u = CalendarStore.joinURL(e) { return ("Join", nil, { NSWorkspace.shared.open(u) }) }
+        case .screenshots:
+            return ("Capture", nil, { ScreenshotStore.shared.capture(.area) })
+        case .clipboard:
+            if let first = clip.items.first { return ("Copy", nil, { clip.copy(first); Feedback.play(.tap) }) }
+        case .focus:
+            return pomo.running ? ("Pause", nil, { pomo.pause() }) : (pomo.isActive ? "Resume" : "Start", nil, { pomo.start() })
+        default: break
+        }
+        return nil
+    }
+
     var body: some View {
         let t = ToolTile.make(page)
+        let tileColor = t.color == .white ? tint.color : t.color
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    preview(t)
-                    Spacer()
-                    if page == .notifications, NotificationStore.shared.total > 0 {
-                        Text("\(NotificationStore.shared.total)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
+            ZStack(alignment: .bottomLeading) {
+                // background: picture, else a gentle tint of the tool's colour
+                if hasPicture {
+                    Color.clear.overlay { picture }.clipped()
+                    LinearGradient(stops: [.init(color: .black.opacity(0.15), location: 0), .init(color: .black.opacity(0.35), location: 0.4), .init(color: .black.opacity(0.82), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    LinearGradient(colors: [tileColor.opacity(live ? 0.22 : 0.13), Color.white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Image(systemName: t.icon).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tileColor))
+                        Text(t.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if page == .notifications, notes.total > 0 {
+                            Text("\(notes.total)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    let same = headline(t) == t.title
+                    Text(same ? subline(t) : headline(t)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(same && !live ? 0.8 : 1)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(same ? "" : subline(t)).font(page == .clipboard && !clip.items.isEmpty ? .system(size: 10.5, design: .monospaced) : .system(size: 10.5))
+                            .foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let a = action {
+                            Button { Haptics.tick(); a.run() } label: {
+                                Group {
+                                    if let i = a.icon { Image(systemName: i).font(.system(size: 9.5, weight: .bold)) }
+                                    else { Text(a.label).font(.system(size: 10, weight: .semibold)) }
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, a.icon == nil ? 8 : 0).frame(minWidth: 22).frame(height: 20)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.ultraThinMaterial))
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.15)))
+                                .fixedSize()
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
                     }
                 }
-                Spacer(minLength: 6)
-                Text(headline(t)).font(Theme.md(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(subline(t)).font(page == .clipboard && !clip.items.isEmpty ? .system(size: 10.5 * Appearance.shared.textScale, design: .monospaced) : Theme.sm())
-                    .foregroundStyle(Theme.ink2).lineLimit(1)
+                .padding(.horizontal, 10).padding(.vertical, 9)
             }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92, alignment: .leading)
-            .background(GlassTile(tint: live ? tint.color : nil))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(live ? 0.16 : 0.07), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         }
         .buttonStyle(TileStyle())
         .opacity(appeared ? 1 : 0)
