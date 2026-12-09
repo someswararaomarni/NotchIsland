@@ -16,6 +16,14 @@ final class Ambient: NSObject, ObservableObject, CLLocationManagerDelegate {
         didSet { UserDefaults.standard.set(showWeather, forKey: "ambientWeather"); if showWeather { startWeather() } }
     }
 
+    /// A city you typed (Settings): used instead of your location when set.
+    @Published var city = UserDefaults.standard.string(forKey: "weatherCity") ?? "" {
+        didSet { UserDefaults.standard.set(city, forKey: "weatherCity"); cityCoord = nil; weather = nil; fetch() }
+    }
+    @Published private(set) var cityStatus = ""
+    private var cityCoord: CLLocationCoordinate2D?
+    var locationDenied: Bool { loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted }
+
     struct Weather: Equatable { var temp: Int; var symbol: String; var rainAt: Date? }
     @Published private(set) var weather: Weather?
     @Published private(set) var now = Date()
@@ -56,9 +64,17 @@ final class Ambient: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: Weather (Open-Meteo, no account needed)
 
+
     private func startWeather() {
+        guard city.trimmingCharacters(in: .whitespaces).isEmpty else { fetch(); return }
         switch loc.authorizationStatus {
-        case .notDetermined: loc.requestWhenInUseAuthorization()
+        case .notDetermined:
+            // A menu-bar app has to be in front for macOS to show the permission prompt.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                self?.loc.requestWhenInUseAuthorization()
+                self?.loc.startUpdatingLocation()
+            }
         case .authorized, .authorizedAlways: loc.requestLocation()
         default: break
         }
@@ -69,6 +85,7 @@ final class Ambient: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
     func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) {
         guard let c = l.last?.coordinate else { return }
+        m.stopUpdatingLocation()
         // Round to ~1 km: the weather doesn't need more, and less precision leaves the Mac.
         coord = CLLocationCoordinate2D(latitude: (c.latitude * 100).rounded() / 100, longitude: (c.longitude * 100).rounded() / 100)
         fetch()
@@ -76,7 +93,34 @@ final class Ambient: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManager(_ m: CLLocationManager, didFailWithError error: Error) {}
 
     private func fetch() {
+        let typed = city.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty {
+            if let c = cityCoord { fetch(at: c) } else { geocode(typed) }
+            return
+        }
         guard let c = coord else { startWeather(); return }
+        fetch(at: c)
+    }
+
+    /// City name → coordinates (Open-Meteo's free geocoder).
+    private func geocode(_ name: String) {
+        var u = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
+        u.queryItems = [.init(name: "name", value: name), .init(name: "count", value: "1")]
+        URLSession.shared.dataTask(with: u.url!) { [weak self] data, _, _ in
+            let r = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["results"] as? [[String: Any]]
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let f = r?.first, let lat = (f["latitude"] as? NSNumber)?.doubleValue, let lon = (f["longitude"] as? NSNumber)?.doubleValue else {
+                    self.cityStatus = "Couldn't find “\(name)”"; return
+                }
+                self.cityStatus = [f["name"] as? String, f["admin1"] as? String, f["country"] as? String].compactMap { $0 }.joined(separator: ", ")
+                self.cityCoord = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                self.fetch(at: self.cityCoord!)
+            }
+        }.resume()
+    }
+
+    private func fetch(at c: CLLocationCoordinate2D) {
         lastFetch = Date()
         let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)&current=temperature_2m,weather_code,is_day&minutely_15=precipitation&forecast_minutely_15=6&timezone=auto")!
         URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
@@ -203,6 +247,26 @@ struct AmbientRow: View {
                 Spacer()
                 GlassSwitch(isOn: $a.showWeather)
             }
+            if a.showWeather { CityField().padding(.leading, 30) }
+        }
+    }
+}
+
+private struct CityField: View {
+    @ObservedObject var a = Ambient.shared
+    @State private var text = Ambient.shared.city
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "mappin.and.ellipse").font(.system(size: 11)).foregroundStyle(Theme.ink3)
+            TextField("Your city, e.g. Hyderabad", text: $text)
+                .textFieldStyle(.plain).font(Theme.sm())
+                .frame(width: 180)
+                .padding(.horizontal, 8).frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.07)))
+                .onSubmit { a.city = text }
+            Button("Set") { a.city = text }.buttonStyle(.plain).font(Theme.sm(.semibold)).foregroundStyle(Theme.ink)
+            Text(a.city.isEmpty ? (a.locationDenied ? "Location is off: type a city" : "Uses your location") : a.cityStatus)
+                .font(.system(size: 10)).foregroundStyle(Theme.ink3).lineLimit(1)
         }
     }
 }
