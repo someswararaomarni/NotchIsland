@@ -10,6 +10,8 @@ struct NotificationItem: Identifiable, Hashable {
     let body: String
     let date: Date
     var thread: String = ""   // conversation: the app's thread id, else the title (WhatsApp: chat name)
+    var imagePath: String = ""  // picture the app attached (WhatsApp: the sender's photo)
+    var isMessage = false       // the app marked it as a message from a person
 
     var chatKey: String { thread.isEmpty ? title : thread }
 }
@@ -89,6 +91,22 @@ final class NotificationStore: ObservableObject {
         }
     }
 
+    /// Chat apps (and anything the app marks as a message from a person) go under "People".
+    static let chatApps: Set<String> = ["net.whatsapp.WhatsApp", "desktop.WhatsApp", "com.apple.MobileSMS", "com.tinyspeck.slackmacgap",
+                                        "ru.keepcoder.Telegram", "org.whispersystems.signal-desktop", "com.hnc.Discord", "com.facebook.archon"]
+    static func isPerson(_ bundle: String, _ items: [NotificationItem]) -> Bool {
+        chatApps.contains(bundle) || items.contains { $0.isMessage }
+    }
+    private static var imageCache: [String: NSImage] = [:]
+    static func image(at path: String) -> NSImage? {
+        guard !path.isEmpty else { return nil }
+        if let c = imageCache[path] { return c }
+        let p = path.hasPrefix("file://") ? (URL(string: path)?.path ?? path) : path
+        guard let img = NSImage(contentsOfFile: p) else { return nil }
+        imageCache[path] = img
+        return img
+    }
+
     static func openAccessSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
     }
@@ -137,7 +155,7 @@ final class NotificationStore: ObservableObject {
         while sqlite3_step(stmt) == SQLITE_ROW {
             let rec = sqlite3_column_int64(stmt, 0)
             let bundle = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "unknown"
-            var title = "", subtitle = "", body = "", thread = ""
+            var title = "", subtitle = "", body = "", thread = "", image = "", message = false
             if let blob = sqlite3_column_blob(stmt, 2) {
                 let data = Data(bytes: blob, count: Int(sqlite3_column_bytes(stmt, 2)))
                 if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
@@ -145,13 +163,18 @@ final class NotificationStore: ObservableObject {
                     subtitle = find("subt", in: plist) ?? ""
                     body = find("body", in: plist) ?? ""
                     thread = find("thre", in: plist) ?? ""
+                    if let req = (plist as? [String: Any])?["req"] as? [String: Any] {
+                        if let att = (req["atta"] as? [[String: Any]])?.first, let path = att["pat"] as? String { image = path }
+                        message = ((req["unct"] as? String) ?? "").contains("Messaging")
+                    }
                 }
             }
             let date = Date(timeIntervalSinceReferenceDate: sqlite3_column_double(stmt, 3))
             guard !(title.isEmpty && body.isEmpty) else { continue }
             // rec_id alone is reused by macOS after notifications are cleared, so add the delivery time.
             out.append(NotificationItem(id: "sys-\(rec)-\(Int(date.timeIntervalSinceReferenceDate))", bundle: bundle, title: title,
-                                        subtitle: subtitle, body: body, date: date, thread: thread))
+                                        subtitle: subtitle, body: body, date: date, thread: thread,
+                                        imagePath: image, isMessage: message))
         }
         return (out, false)
     }

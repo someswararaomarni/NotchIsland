@@ -1477,36 +1477,25 @@ struct SelectPill: View {
 
 struct NotificationsTab: View {
     @ObservedObject var store = NotificationStore.shared
-    @State private var app: String? = nil      // nil = All
+    @State private var person: String? = nil      // photo strip selection (row id); nil = everyone
 
-    /// One feed row per app + chat, newest first.
-    private var rows: [(id: String, group: NotificationGroup, key: String, items: [NotificationItem])] {
-        var out: [(String, NotificationGroup, String, [NotificationItem])] = []
-        for g in store.groups where app == nil || g.bundle == app {
+    typealias Row = (id: String, group: NotificationGroup, key: String, items: [NotificationItem])
+
+    /// One row per app + chat, newest first.
+    private var rows: [Row] {
+        var out: [Row] = []
+        for g in store.groups {
             var order: [String] = []; var map: [String: [NotificationItem]] = [:]
             for n in g.items { if map[n.chatKey] == nil { order.append(n.chatKey) }; map[n.chatKey, default: []].append(n) }
             for k in order { out.append((g.bundle + "|" + k, g, k, map[k]!)) }
         }
-        return out.sorted { ($0.3.first?.date ?? .distantPast) > ($1.3.first?.date ?? .distantPast) }
-            .map { (id: $0.0, group: $0.1, key: $0.2, items: $0.3) }
+        return out.sorted { ($0.items.first?.date ?? .distantPast) > ($1.items.first?.date ?? .distantPast) }
     }
+    private var people: [Row] { rows.filter { NotificationStore.isPerson($0.group.bundle, $0.items) } }
+    private var other: [Row] { rows.filter { !NotificationStore.isPerson($0.group.bundle, $0.items) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        appChip(nil, "All", store.total)
-                        ForEach(store.groups) { g in appChip(g.bundle, g.appName, g.items.count) }
-                    }
-                }
-                if store.total > 0 {
-                    Button { Haptics.tick(); withAnimation(Motion.content) { store.clearAll(); app = nil } } label: {
-                        Label("Clear all", systemImage: "xmark.circle.fill")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-            }
             if store.needsAccess {
                 Button { NotificationStore.openAccessSettings() } label: {
                     Label("Allow Full Disk Access to see every app's notifications", systemImage: "lock.fill").font(Theme.sm(.medium))
@@ -1526,38 +1515,168 @@ struct NotificationsTab: View {
                 .background(GlassTile(tint: nil, radius: 12))
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
-                            FeedRow(group: r.group, key: r.key, items: r.items)
-                            if i < rows.count - 1 { Divider().overlay(Theme.ink.opacity(0.06)).padding(.leading, 42) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !people.isEmpty { photoStrip }
+                        let shownPeople = person.map { p in people.filter { $0.id == p } } ?? people
+                        if !shownPeople.isEmpty {
+                            header("People", shownPeople.reduce(0) { $0 + $1.items.count })
+                            VStack(spacing: 0) {
+                                ForEach(Array(shownPeople.enumerated()), id: \.element.id) { i, r in
+                                    FeedRow(group: r.group, key: r.key, items: r.items, avatar: true, startOpen: person != nil)
+                                    if i < shownPeople.count - 1 { Divider().overlay(Theme.ink.opacity(0.06)).padding(.leading, 50) }
+                                }
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 2)
+                            .background(GlassTile(tint: nil, radius: 12))
+                        }
+                        if person == nil, !other.isEmpty {
+                            header("Other", other.reduce(0) { $0 + $1.items.count })
+                            VStack(spacing: 2) {
+                                ForEach(other, id: \.id) { r in OtherRow(group: r.group, key: r.key, items: r.items) }
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(GlassTile(tint: nil, radius: 12))
                         }
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 4)
                 }
-                .background(GlassTile(tint: nil, radius: 12))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
-        .onChange(of: store.groups.map(\.bundle)) { _, b in if let a = app, !b.contains(a) { app = nil } }
+        .onChange(of: rows.map(\.id)) { _, ids in if let p = person, !ids.contains(p) { person = nil } }
     }
 
-    private func appChip(_ bundle: String?, _ name: String, _ count: Int) -> some View {
-        let on = app == bundle
-        return Button { Haptics.tick(); withAnimation(Motion.content) { app = bundle } } label: {
-            HStack(spacing: 5) {
-                if let bundle, let icon = AppIcons.icon(for: bundle) { Image(nsImage: icon).resizable().frame(width: 15, height: 15) }
-                Text(name).font(Theme.sm(on ? .semibold : .medium)).lineLimit(1)
-                if count > 0 {
-                    Text("\(count)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).frame(height: 15).background(Capsule().fill(Theme.red))
+    private func header(_ t: String, _ n: Int) -> some View {
+        HStack {
+            Text("\(t.uppercased()) · \(n)").font(.system(size: 9.5, weight: .semibold)).kerning(0.6).foregroundStyle(Theme.ink3)
+            Spacer()
+            if t == "People" || people.isEmpty {
+                Button { Haptics.tick(); withAnimation(Motion.content) { store.clearAll(); person = nil } } label: {
+                    Label("Clear all", systemImage: "xmark.circle.fill").font(.system(size: 10.5, weight: .semibold))
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.ink2)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// Round photos of everyone with unread messages; tap one to see only their chat.
+    private var photoStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                stripItem(id: nil, label: "All") {
+                    ZStack {
+                        Circle().fill(Color.white.opacity(0.1))
+                        Image(systemName: "person.2.fill").font(.system(size: 15)).foregroundStyle(Theme.ink2)
+                    }
+                }
+                ForEach(people.prefix(12), id: \.id) { r in
+                    stripItem(id: r.id, label: Self.name(r)) {
+                        PersonAvatar(items: r.items, bundle: r.group.bundle, name: Self.name(r), size: 44, badge: true)
+                    }
                 }
             }
-            .padding(.horizontal, 9).frame(height: 26)
-            .foregroundStyle(on ? Theme.ink : Theme.ink2)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(on ? 0.16 : 0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(on ? 0.2 : 0)))
+            .padding(.horizontal, 2).padding(.vertical, 2)
+        }
+    }
+
+    private func stripItem<C: View>(id: String?, label: String, @ViewBuilder _ c: () -> C) -> some View {
+        let on = person == id
+        return Button { Haptics.tick(); withAnimation(Motion.content) { person = on && id != nil ? nil : id } } label: {
+            VStack(spacing: 4) {
+                c()
+                    .frame(width: 44, height: 44)
+                    .padding(2.5)
+                    .overlay(Circle().strokeBorder(
+                        on ? AnyShapeStyle(Tint.shared.color)
+                           : AnyShapeStyle(AngularGradient(colors: [Theme.green, Color(red: 0.3, green: 0.55, blue: 1), Theme.green], center: .center)),
+                        lineWidth: on ? 2.5 : 2))
+                Text(label).font(.system(size: 10, weight: on ? .bold : .medium)).foregroundStyle(on ? Theme.ink : Theme.ink2)
+                    .lineLimit(1).frame(width: 58)
+            }
         }
         .buttonStyle(PressableStyle())
+    }
+
+    static func name(_ r: Row) -> String { r.items.first?.title.isEmpty == false ? r.items.first!.title : r.key }
+}
+
+/// A person's photo (from the picture the app attached to the notification), else coloured initials; app badge on the corner.
+struct PersonAvatar: View {
+    let items: [NotificationItem]
+    let bundle: String
+    let name: String
+    var size: CGFloat
+    var badge = true
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let img = items.lazy.compactMap({ NotificationStore.image(at: $0.imagePath) }).first {
+                    Image(nsImage: img).resizable().scaledToFill()
+                } else {
+                    ZStack {
+                        Circle().fill(LinearGradient(colors: [color, color.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        Text(initials).font(.system(size: size * 0.38, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                    }
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            if badge, let icon = AppIcons.icon(for: bundle) {
+                Image(nsImage: icon).resizable().frame(width: size * 0.36, height: size * 0.36)
+                    .background(Circle().fill(Color.black).padding(-1.5))
+                    .offset(x: 2, y: 2)
+            }
+        }
+    }
+    private var initials: String {
+        let parts = name.split(separator: " ").filter { $0.first?.isLetter == true }
+        return String(parts.prefix(2).compactMap { $0.first }).uppercased().ifEmpty(String(name.prefix(1)))
+    }
+    private var color: Color {
+        let palette: [Color] = [.pink, .purple, .blue, .teal, .orange, .green, .indigo, .mint]
+        return palette[abs(name.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palette.count]
+    }
+}
+
+private extension String { func ifEmpty(_ d: String) -> String { isEmpty ? d : self } }
+
+/// "Other" (Mail, banks, apps): one compact line each; hover to clear.
+struct OtherRow: View {
+    let group: NotificationGroup
+    let key: String
+    let items: [NotificationItem]
+    @ObservedObject var store = NotificationStore.shared
+    @State private var hover = false
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable() } else { RoundedRectangle(cornerRadius: 4).fill(Theme.btnSec) }
+            }
+            .frame(width: 18, height: 18)
+            (Text(items[0].title.isEmpty ? group.appName : items[0].title).foregroundStyle(Theme.ink).fontWeight(.semibold)
+             + Text("  " + (items[0].body.isEmpty ? items[0].subtitle : items[0].body)).foregroundStyle(Theme.ink2)
+             + Text(items.count > 1 ? "  +\(items.count - 1)" : "").foregroundStyle(Theme.ink3))
+                .font(.system(size: 11.5)).lineLimit(1)
+            Spacer(minLength: 6)
+            if hover {
+                Button { Haptics.tick(); withAnimation(Motion.content) { store.clear(chat: key, in: group) } } label: {
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 18, height: 18)
+                        .background(Circle().fill(Color.white.opacity(0.12)))
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.ink)
+            } else {
+                Text(Relative.ago(items[0].date)).font(.system(size: 10)).foregroundStyle(Theme.ink3)
+            }
+        }
+        .frame(height: 24)
+        .padding(.horizontal, 4)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(hover ? 0.06 : 0)))
+        .contentShape(Rectangle())
+        .onTapGesture { store.open(items[0]) }
+        .onHover { hover = $0 }
+        .contextMenu {
+            Button("Open \(group.appName)") { store.open(items[0]) }
+            Button("Clear all from \(group.appName)") { store.clear(group) }
+        }
     }
 }
 
@@ -1566,6 +1685,8 @@ struct FeedRow: View {
     let group: NotificationGroup
     let key: String
     let items: [NotificationItem]
+    var avatar = false
+    var startOpen = false
     @ObservedObject var store = NotificationStore.shared
     @State private var open = false
     @State private var hover = false
@@ -1580,15 +1701,17 @@ struct FeedRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
                 Group {
-                    if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable() }
+                    if avatar { PersonAvatar(items: items, bundle: group.bundle, name: name, size: 34) }
+                    else if let icon = AppIcons.icon(for: group.bundle) { Image(nsImage: icon).resizable() }
                     else { RoundedRectangle(cornerRadius: 7).fill(Theme.btnSec) }
                 }
-                .frame(width: 30, height: 30)
+                .frame(width: avatar ? 34 : 30, height: avatar ? 34 : 30)
                 .scaleEffect(hover ? 1.08 : 1)
                 .shadow(color: .black.opacity(hover ? 0.35 : 0), radius: 4, y: 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink))
+                        (avatar ? (Text(name).foregroundStyle(Theme.ink) + Text(items.count > 1 ? "  \(items.count) new" : "").foregroundStyle(Theme.green).font(.system(size: 10.5, weight: .bold)))
+                                : (Text(group.appName).foregroundStyle(Theme.ink2) + Text(" · ").foregroundStyle(Theme.ink3) + Text(name).foregroundStyle(Theme.ink)))
                             .font(Theme.md(.semibold)).lineLimit(1)
                         Spacer(minLength: 6)
                         if let s = sent {
@@ -1641,6 +1764,7 @@ struct FeedRow: View {
                 }
             }
         }
+        .onAppear { if startOpen && items.count > 1 { open = true } }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(hover ? 0.07 : 0)))
