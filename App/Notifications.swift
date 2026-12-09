@@ -107,6 +107,19 @@ final class NotificationStore: ObservableObject {
         chatApps.contains(bundle) || items.contains { $0.isMessage }
     }
     private static var imageCache: [String: NSImage] = [:]
+    /// Finds `intents-remote-image-proxy:?proxyIdentifier=X` in a communication context and maps it to its file.
+    static func proxiedImage(_ ctx: Data) -> String? {
+        guard let pl = try? PropertyListSerialization.propertyList(from: ctx, format: nil),
+              let objs = (pl as? [String: Any])?["$objects"] as? [Any] else { return nil }
+        for case let u as String in objs where u.hasPrefix("intents-remote-image-proxy:") {
+            guard let id = URLComponents(string: u)?.queryItems?.first(where: { $0.name == "proxyIdentifier" })?.value,
+                  !id.contains("/") else { continue }
+            let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Intents/Images/\(id)").path
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        return nil
+    }
+
     static func image(at path: String) -> NSImage? {
         guard !path.isEmpty else { return nil }
         if let c = imageCache[path] { return c }
@@ -177,6 +190,8 @@ final class NotificationStore: ObservableObject {
                         if let first = atts.first { image = first }
                         if atts.count > 1 { media = atts[1] }
                         message = ((req["unct"] as? String) ?? "").contains("Messaging")
+                        // Messaging apps (WhatsApp) pass the sender's photo through the system image proxy instead.
+                        if image.isEmpty, let ctx = req["uncc"] as? Data { image = proxiedImage(ctx) ?? "" }
                     }
                 }
             }

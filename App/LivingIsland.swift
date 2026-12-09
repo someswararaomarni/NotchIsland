@@ -1023,10 +1023,18 @@ struct ToolTileView: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.35)))
         case .focus:
             HStack(spacing: 8) {
-                ProgressRing(progress: pomo.isActive ? pomo.progress : 0, color: c, size: 26, line: 3) { EmptyView() }
+                if pomo.isActive {
+                    ProgressRing(progress: pomo.progress, color: c, size: 26, line: 3) { EmptyView() }
+                } else {
+                    ZStack {
+                        Circle().stroke(c.opacity(0.35), lineWidth: 3)
+                        Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(c)
+                    }
+                    .frame(width: 26, height: 26)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     title(pomo.isActive ? pomo.clock : "\(pomo.focusMinutes):00")
-                    line(pomo.isActive ? (pomo.running ? "Focusing" : "Paused") : "Ready")
+                    line(pomo.isActive ? (pomo.running ? "Focusing" : "Paused") : "Ready · 4 rounds")
                 }
             }
         case .system:
