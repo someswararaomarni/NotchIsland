@@ -88,21 +88,3 @@ struct AlbumSkin: View {
         }
     }
 }
-
-/// Cards peeking under the open island when more than one thing is live.
-struct StackPeek: View {
-    let count: Int
-    let width: CGFloat
-    var body: some View {
-        ZStack(alignment: .top) {
-            if count > 2 {
-                UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20)
-                    .fill(Color(white: 0.09)).frame(width: width - 70, height: 20).offset(y: 9)
-            }
-            UnevenRoundedRectangle(bottomLeadingRadius: 22, bottomTrailingRadius: 22)
-                .fill(Color(white: 0.05)).frame(width: width - 36, height: 20)
-        }
-        .frame(height: 30, alignment: .top)
-        .allowsHitTesting(false)
-    }
-}
