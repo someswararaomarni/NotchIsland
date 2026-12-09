@@ -26,7 +26,7 @@ enum LivingLayout {
                 if a.permissionPending, let ap = a.approval {
                     return CGSize(width: 680, height: ap.kind == .command ? 236 : 292)
                 }
-                if a.kind == .agent { return CGSize(width: 680, height: 236) }
+                if a.kind == .agent { return CGSize(width: 680, height: 266) }
                 return a.permissionPending || a.detail != nil || !a.steps.isEmpty ? CGSize(width: 680, height: 200) : CGSize(width: 680, height: 178)
             case .music: return CGSize(width: 680, height: LyricsStore.shared.showing ? 300 : 210)
             case nil: return Updater.shared.available == nil ? hubSize : CGSize(width: hubSize.width, height: hubSize.height + 34)
