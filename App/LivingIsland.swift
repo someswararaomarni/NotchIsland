@@ -34,7 +34,7 @@ enum LivingLayout {
         case .detail(.music): return CGSize(width: 680, height: LyricsStore.shared.showing ? 300 : 210)
         case .detail(.focus): return CGSize(width: 680, height: 226)
         case .detail(.system): return CGSize(width: 680, height: 252)
-        case .detail(.ai): return CGSize(width: 680, height: 262)
+        case .detail(.ai): return CGSize(width: 680, height: 300)
         case .detail(.calendar): return CGSize(width: 680, height: 296)
         case .detail(.clipboard): return CGSize(width: 680, height: 262)
         case .detail(.notifications): return CGSize(width: 680, height: 290)

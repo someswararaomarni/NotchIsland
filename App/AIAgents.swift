@@ -307,7 +307,7 @@ final class AIUsage: ObservableObject {
 }
 
 /// AI page: usage for the current 5-hour window and the week, plus every running agent session.
-struct AIPage: View {
+struct AIPageClassic: View {
     @ObservedObject var u = AIUsage.shared
     @ObservedObject var plan = PlanLimits.shared
     @ObservedObject var live = ActivityCenter.shared
