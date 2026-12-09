@@ -1023,15 +1023,8 @@ struct ToolTileView: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.black.opacity(0.35)))
         case .focus:
             HStack(spacing: 8) {
-                if pomo.isActive {
-                    ProgressRing(progress: pomo.progress, color: c, size: 26, line: 3) { EmptyView() }
-                } else {
-                    ZStack {
-                        Circle().stroke(c.opacity(0.35), lineWidth: 3)
-                        Image(systemName: "play.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(c)
-                    }
-                    .frame(width: 26, height: 26)
-                }
+                TomatoTimer(minutesLeft: pomo.remaining / 60, progress: pomo.isActive ? pomo.progress : 0, phase: pomo.phase,
+                            active: pomo.isActive, size: 30, dial: false, running: pomo.running)
                 VStack(alignment: .leading, spacing: 0) {
                     title(pomo.isActive ? pomo.clock : "\(pomo.focusMinutes):00")
                     line(pomo.isActive ? (pomo.running ? "Focusing" : "Paused") : "Ready · 4 rounds")
@@ -1205,16 +1198,22 @@ struct FocusPage: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            ProgressRing(progress: p.isActive ? progress : 0, color: tint.color, size: 132, line: 10) {
-                VStack(spacing: 3) {
-                    Text(time).font(.system(size: 30, weight: .semibold)).monospacedDigit()
+            ZStack(alignment: .bottom) {
+                TomatoTimer(minutesLeft: (p.isActive ? p.remaining : Double(p.focusMinutes * 60)) / 60,
+                            progress: p.isActive ? progress : 0, phase: p.phase, active: p.isActive,
+                            size: 132, running: p.running)
+                    .shadow(color: tomato.opacity(p.running ? 0.45 : 0.2), radius: 18)
+                VStack(spacing: 0) {
+                    Text(time).font(.system(size: 22, weight: .bold)).monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.spring(response: 0.35), value: time)
                     Text((p.isActive ? p.phase.rawValue + (p.running ? "" : " · paused") : "Ready") + " · round \(p.round)")
-                        .font(Theme.sm()).foregroundStyle(Theme.ink2)
+                        .font(.system(size: 10)).foregroundStyle(Theme.ink2)
                 }
+                .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
+                .offset(y: 14)
             }
-            .shadow(color: tint.color.opacity(p.running ? 0.35 : 0), radius: 14)
+            .frame(width: 132)
 
             VStack(alignment: .leading, spacing: 10) {
                 if p.isActive {
@@ -1253,14 +1252,14 @@ struct FocusPage: View {
                         Button { p.running ? p.pause() : p.start() } label: {
                             Label(p.running ? "Pause" : "Resume", systemImage: p.running ? "pause.fill" : "play.fill")
                         }
-                        .buttonStyle(PillButtonStyle(fill: tint.color, height: 30))
+                        .buttonStyle(PillButtonStyle(fill: tomato, height: 30))
                         Button { p.stop() } label: { Label("Stop", systemImage: "stop.fill") }
                             .buttonStyle(PillButtonStyle(fill: Theme.btnSec, height: 30))
                     } else {
                         Button { Feedback.play(.done); p.start(minutes: p.focusMinutes) } label: {
                             Label("Start focus", systemImage: "play.fill")
                         }
-                        .buttonStyle(PillButtonStyle(fill: tint.color, height: 30))
+                        .buttonStyle(PillButtonStyle(fill: tomato, height: 30))
                         .keyboardShortcut(.defaultAction)
                         Button("Reset") { custom = false; p.focusMinutes = 25; p.shortBreak = 5; p.longBreak = 15 }
                             .buttonStyle(PillButtonStyle(fill: Theme.btnSec, height: 30))
@@ -1291,12 +1290,14 @@ struct FocusPage: View {
     }
 
     private var rounds: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(1...4, id: \.self) { i in
-                Circle().fill(i < p.round || (i == p.round && p.isActive) ? tint.color : Theme.ink.opacity(0.15)).frame(width: 7, height: 7)
+                TomatoTimer(minutesLeft: 0, progress: 1, phase: .focus, active: i < p.round, size: 13, dial: false)
+                    .opacity(i < p.round ? 1 : (i == p.round && p.isActive ? 0.7 : 0.3))
             }
         }
     }
+    private var tomato: Color { TomatoTimer.color(progress: p.isActive ? progress : 0, phase: p.phase, active: p.isActive) }
     private var progress: Double {
         let total = Double((p.phase == .focus ? p.focusMinutes : (p.phase == .short ? p.shortBreak : p.longBreak)) * 60)
         return total > 0 ? 1 - p.remaining / total : 0
