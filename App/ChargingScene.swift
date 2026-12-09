@@ -40,18 +40,14 @@ struct ChargingScene: View {
                 HStack(alignment: .top) {
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(state.0).font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 9).frame(height: 20)
-                            .background(Capsule().fill(.white.opacity(0.12)))
-                            .padding(.bottom, 6)
-                        Text("\(b.percent)%").font(.system(size: 36, weight: .heavy)).monospacedDigit()
+                        Text("\(b.percent)%").font(.system(size: 34, weight: .heavy)).monospacedDigit()
                             .contentTransition(.numericText()).animation(.easeOut, value: b.percent)
-                        Text(headline).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                        Text(state.0 + " · " + headline).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.9))
                         if !state.1.isEmpty { Text(state.1).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1) }
                     }
                     .shadow(color: .black.opacity(0.5), radius: 8)
                 }
-                .padding(.top, 30).padding(.trailing, 6)
+                .padding(.top, 34).padding(.trailing, 6)
                 Spacer(minLength: 6)
                 HStack(spacing: 7) {
                     tile("Going in", watts > 0 ? "\(Int(watts.rounded())) W" : "—", bar: min(1, watts / Double(max(b.adapterWatts ?? 96, 1))),
@@ -69,9 +65,9 @@ struct ChargingScene: View {
     }
 
     private func tile(_ title: String, _ value: String, sub: String? = nil, bar: Double? = nil, barColor: Color = Theme.green) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(title.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(1.1).foregroundStyle(.white.opacity(0.62))
-            Text(value).font(.system(size: 20, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.system(size: 18, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Spacer(minLength: 0)
             if let bar {
                 GeometryReader { g in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.16)); Capsule().fill(barColor).frame(width: g.size.width * bar) } }.frame(height: 4)
@@ -79,8 +75,8 @@ struct ChargingScene: View {
                 Text(sub).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 78, maxHeight: 78, alignment: .topLeading)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.ultraThinMaterial).opacity(0.6))
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.black.opacity(0.25)))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
