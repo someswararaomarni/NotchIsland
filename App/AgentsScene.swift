@@ -109,6 +109,15 @@ struct AIPage: View {
         .background(AuroraCard())
     }
 
+    static func shortReset(_ d: Date?) -> String {
+        guard let d else { return "" }
+        let m = Int(d.timeIntervalSinceNow / 60)
+        if m <= 0 { return "resetting" }
+        if m < 60 { return "in \(m)m" }
+        if m < 1440 { return "in \(m / 60)h \(m % 60)m" }
+        return "in \(m / 1440)d \((m % 1440) / 60)h"
+    }
+
     private func limit(_ w: PlanLimits.Window?, _ title: String, _ c: Color) -> some View {
         let p = (w?.percent ?? 0) / 100
         return HStack(spacing: 8) {
@@ -120,7 +129,7 @@ struct AIPage: View {
             .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 1) {
                 cap(title)
-                Text("resets " + PlanLimits.resetText(w?.resetsAt, long: false)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                Text(Self.shortReset(w?.resetsAt)).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(.white.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 0)
         }
