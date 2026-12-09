@@ -422,10 +422,10 @@ struct AgentCard: View {
                 Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
                     Text(activity.needsInput ? "Answer in terminal" : "Open")
                 }
-                .buttonStyle(A1Pill(fill: activity.needsInput ? Theme.orange : state.1, ink: Color(red: 0.1, green: 0.05, blue: 0.02)))
+                .buttonStyle(GlowPill(color: activity.needsInput ? Theme.orange : state.1))
             }
             Button { ActivityCenter.shared.remove(activity.id) } label: { Text("Dismiss") }
-                .buttonStyle(A1Pill(fill: Color.white.opacity(0.1), ink: Theme.ink))
+                .buttonStyle(A1Pill(fill: Color.white.opacity(0.07), ink: Theme.ink.opacity(0.8)))
             Spacer()
             Group {
                 if let f = PlanLimits.shared.five {
@@ -465,6 +465,25 @@ struct A1Pill: ButtonStyle {
             .background(Capsule().fill(fill))
             .opacity(configuration.isPressed ? 0.75 : 1)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .contentShape(Capsule())
+    }
+}
+
+/// B3: a gradient pill in the status colour with a soft glow under it.
+struct GlowPill: ButtonStyle {
+    var color: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Color(red: 0.16, green: 0.07, blue: 0.02))
+            .padding(.horizontal, 14).frame(height: 26)
+            .background(
+                Capsule().fill(LinearGradient(colors: [color.mix(with: .white, by: 0.25), color], startPoint: .top, endPoint: .bottom))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 1))
+            )
+            .shadow(color: color.opacity(configuration.isPressed ? 0.2 : 0.45), radius: 9, y: 4)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .contentShape(Capsule())
     }
 }
