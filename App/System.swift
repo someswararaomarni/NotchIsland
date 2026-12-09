@@ -287,8 +287,22 @@ enum Fmt {
 struct SystemPage: View {
     @ObservedObject var m = SystemMonitor.shared
     @ObservedObject private var tint = Tint.shared
+    @AppStorage("systemView") private var mode = SystemView.solar.rawValue
 
     var body: some View {
+        ZStack(alignment: .topTrailing) {
+            switch SystemView(rawValue: mode) ?? .solar {
+            case .solar: SolarScene().transition(.opacity)
+            case .weather: WeatherScene().transition(.opacity)
+            case .details: details.padding(.top, 30).transition(.opacity)
+            }
+            SystemSwitcher(mode: $mode).padding(.top, 6).padding(.trailing, 8)
+        }
+        .onAppear { m.watch() }
+        .onDisappear { m.unwatch() }
+    }
+
+    private var details: some View {
         VStack(spacing: 8) {
             batteryHero
             HStack(alignment: .top, spacing: 8) {
@@ -299,8 +313,6 @@ struct SystemPage: View {
             }
             .frame(height: 104)
         }
-        .onAppear { m.watch() }
-        .onDisappear { m.unwatch() }
     }
 
     // MARK: Battery hero
