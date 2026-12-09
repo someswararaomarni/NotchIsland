@@ -78,7 +78,7 @@ struct TomatoTimer: View {
             var top = ctx
             top.clip(to: Path(CGRect(x: 0, y: 0, width: 150, height: seam)))
             for m in 0..<60 {
-                let th = (Double(m) - minutesLeft) / 60 * 2 * .pi
+                let th = (Double(m) - min(minutesLeft, 60)) / 60 * 2 * .pi   // a kitchen timer tops out at 60
                 let z = cos(th)
                 guard z > 0.05 else { continue }
                 let x = 75 + 52 * sin(th)

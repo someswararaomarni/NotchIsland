@@ -989,7 +989,8 @@ struct ToolTileView: View {
 
     var body: some View {
         let t = ToolTile.make(page)
-        let c = t.color == .white ? tint.color : t.color
+        let c = page == .focus ? TomatoTimer.color(progress: pomo.isActive ? pomo.progress : 0, phase: pomo.phase, active: pomo.isActive)
+            : (t.color == .white ? tint.color : t.color)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -1346,9 +1347,9 @@ struct FocusPage: View {
                             label("Focus length")
                             HStack(spacing: 6) {
                                 ForEach(presets, id: \.self) { m in
-                                    SelectPill(title: "\(m)m", selected: !custom && p.focusMinutes == m) { custom = false; p.focusMinutes = m; Haptics.tick() }
+                                    SelectPill(title: "\(m)m", selected: !custom && p.focusMinutes == m, tint: tomato) { custom = false; p.focusMinutes = m; Haptics.tick() }
                                 }
-                                SelectPill(title: "Custom", selected: custom || !presets.contains(p.focusMinutes)) { custom = true; Haptics.tick() }
+                                SelectPill(title: "Custom", selected: custom || !presets.contains(p.focusMinutes), tint: tomato) { custom = true; Haptics.tick() }
                                 Spacer(minLength: 0)
                                 if custom || !presets.contains(p.focusMinutes) {
                                     Stepper5(value: $p.focusMinutes, range: 5...180, unit: "m")
@@ -1387,6 +1388,10 @@ struct FocusPage: View {
                 }
             }
         }
+        // The page takes the tomato's colour: a soft glow behind it that breathes while a round runs.
+        .background(alignment: .topLeading) { AmbientGlow(color: tomato, breathing: p.running).opacity(1.6) }
+        .tint(tomato)
+        .animation(.easeInOut(duration: 0.8), value: p.phase)
         .onAppear { custom = !presets.contains(p.focusMinutes) }
     }
 
