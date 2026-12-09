@@ -61,6 +61,13 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.3", [
+            ("calendar.badge.clock", "Next meeting by the notch", "Your next meeting and the weather on the closed island, with Join 2 minutes before a call."),
+            ("video.fill", "New meeting card", "A countdown ring in the calendar's colour; Google events open in Google Calendar."),
+            ("bolt.fill", "Charging scene", "Pick Charging in System while plugged in: sparks spiral over a dawn sky as it fills."),
+            ("pawprint.fill", "A new friend every day", "A puppy, a bird, a robot and a panda join the cat, or keep your favourite."),
+            ("person.3.fill", "Group chats", "WhatsApp groups show the group's name, with who said what inside."),
+        ]),
         ("1.4.2", [
             ("sparkle", "A fresh look", "New Settings, System scenes, Updates, AI agents and Hub cards, all in SF Pro."),
             ("terminal", "Live agent cards", "Your prompt up top, what Claude or Codex is doing right now under it, with a soft glow."),
