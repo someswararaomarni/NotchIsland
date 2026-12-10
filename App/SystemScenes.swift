@@ -171,12 +171,17 @@ struct SolarScene: View {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 0) {
                     cap("CPU")
-                    (Text("\(Int(a.cpu))").font(.system(size: 18, weight: .semibold)) + Text("%").font(.system(size: 10)).foregroundColor(.white.opacity(0.55))).monospacedDigit()
+                    (Text(a.cpu < 1 && a.cpu > 0 ? "<1" : "\(Int(a.cpu.rounded()))").font(.system(size: 18, weight: .semibold)) + Text("%").font(.system(size: 10)).foregroundColor(.white.opacity(0.55))).monospacedDigit()
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    cap("Memory")
-                    Text(Fmt.bytes(a.mem)).font(.system(size: 18, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    cap("In RAM")
+                    Text(Fmt.bytes(a.ram)).font(.system(size: 18, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 }
+            }
+            // The rest of what it holds is compressed or swapped to disk: say so, so the total isn't mistaken for RAM.
+            if a.mem > a.ram * 1.3 {
+                Text("\(Fmt.bytes(a.mem)) in all · rest compressed or on disk")
+                    .font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.55)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             Button {
                 Haptics.tick()
@@ -219,7 +224,7 @@ struct SolarScene: View {
         var planets: [(i: Int, p: CGPoint, r: CGFloat, front: Bool, depth: CGFloat)] = []
         for (i, a) in list.enumerated() {
             let r = 62 + CGFloat(i) * (maxR - 62) / CGFloat(max(1, list.count - 1))
-            let speed = 0.06 + min(1, a.cpu / 100) * 1.1           // rad/s
+            let speed = 0.06 + min(1, a.cpu / 25) * 1.1           // rad/s
             let ang = (orbits.angle[a.id] ?? Double(i) * 1.7) + dt * speed
             orbits.angle[a.id] = ang
             let p = CGPoint(x: cx + cos(ang) * r, y: cy + sin(ang) * r * tilt)
@@ -278,7 +283,7 @@ struct WeatherScene: View {
     }
     private var forecast: String {
         let busy = m.topApps.first
-        if let b = busy, b.cpu > 20 {
+        if let b = busy, b.cpu > 6 {
             let trend = (m.cpuHistory.suffix(6).first ?? m.cpu) > m.cpu + 0.05 ? "Clearing soon." : (m.cpu > 0.6 ? "Staying busy for now." : "Mostly steady.")
             return "\(b.name) is working hard. \(trend)"
         }

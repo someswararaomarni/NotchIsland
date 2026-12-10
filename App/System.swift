@@ -24,7 +24,7 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var memWired: Double = 0
     @Published private(set) var memCompressed: Double = 0
     @Published private(set) var pressure: Int = 1               // 1 normal, 2 warning, 4 critical
-    struct AppUse: Identifiable, Equatable { let id: String; let name: String; let cpu: Double; let mem: Double; let pid: pid_t; let bundle: URL? }
+    struct AppUse: Identifiable, Equatable { let id: String; let name: String; let cpu: Double; let mem: Double; let pid: pid_t; let bundle: URL?; var ram: Double = 0 }
     @Published private(set) var topApps: [AppUse] = []
     /// The biggest memory users, apps and background processes alike (Activity Monitor's "Memory" column).
     @Published private(set) var topMemory: [AppUse] = []
@@ -140,7 +140,8 @@ final class SystemMonitor: ObservableObject {
             let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
             guard (try? p.run()) != nil else { return }
             let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-            var agg: [String: (cpu: Double, mem: Double, pid: pid_t, url: URL?, app: Bool)] = [:]
+            var agg: [String: (cpu: Double, mem: Double, pid: pid_t, url: URL?, app: Bool, ram: Double)] = [:]
+            let cores = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
             for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
                 let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
                 guard f.count == 4, let pid = pid_t(f[0]), let cpu = Double(f[1]), let rss = Double(f[2]) else { continue }
@@ -152,14 +153,15 @@ final class SystemMonitor: ObservableObject {
                 } else {                                      // a background process: counted on its own
                     key = (path as NSString).lastPathComponent; url = nil; isApp = false
                 }
-                var e = agg[key] ?? (0, 0, pid, url, isApp)
-                e.cpu += cpu; e.mem += mem
+                var e = agg[key] ?? (0, 0, pid, url, isApp, 0)
+                e.cpu += cpu / cores          // ps gives % of one core: make it % of the whole Mac
+                e.mem += mem; e.ram += rss * 1024
                 if isApp && !path.contains("Helper") { e.pid = pid }
                 agg[key] = e
             }
             let all = agg.map { k, v in
                 AppUse(id: k, name: v.app ? (k as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "") : friendly(k),
-                       cpu: v.cpu, mem: v.mem, pid: v.pid, bundle: v.url)
+                       cpu: v.cpu, mem: v.mem, pid: v.pid, bundle: v.url, ram: v.ram)
             }
             .filter { !$0.name.hasPrefix("NotchIsland") }
             let cpu = all.filter { $0.bundle != nil }.sorted { $0.cpu > $1.cpu }
