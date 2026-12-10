@@ -26,6 +26,8 @@ final class SystemMonitor: ObservableObject {
     @Published private(set) var pressure: Int = 1               // 1 normal, 2 warning, 4 critical
     struct AppUse: Identifiable, Equatable { let id: String; let name: String; let cpu: Double; let mem: Double; let pid: pid_t; let bundle: URL? }
     @Published private(set) var topApps: [AppUse] = []
+    /// The biggest memory users, apps and background processes alike (Activity Monitor's "Memory" column).
+    @Published private(set) var topMemory: [AppUse] = []
     private var tick = 0
 
     private var timer: Timer?
@@ -54,7 +56,7 @@ final class SystemMonitor: ObservableObject {
         var level: Int32 = 1; var sz = MemoryLayout<Int32>.size
         if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &sz, nil, 0) == 0 { pressure = Int(level) }
         tick += 1
-        if tick % 2 == 1 { Self.readTopApps { [weak self] list in self?.topApps = list } }   // every 3 s
+        if tick % 2 == 1 { Self.readTopApps { [weak self] list, mem in self?.topApps = list; self?.topMemory = mem } }   // every 3 s
         let (rx, tx) = Self.networkBytes()
         let now = Date()
         if let (prx, ptx, t) = lastNet {
@@ -111,34 +113,58 @@ final class SystemMonitor: ObservableObject {
     }
 
     /// Apps using the most CPU, with helper processes counted towards their app (one `ps` call, off the main thread).
-    static func readTopApps(_ done: @escaping ([AppUse]) -> Void) {
+    /// Physical footprint of a process: what Activity Monitor calls Memory (includes compressed memory, unlike RSS).
+    private static func footprint(_ pid: pid_t) -> Double? {
+        var info = rusage_info_v2()
+        let r = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+        }
+        return r == 0 ? Double(info.ri_phys_footprint) : nil
+    }
+
+    /// Friendlier names for background processes that commonly use lots of memory.
+    private static func friendly(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("virtualization.virtualmachine") || n.contains("virtualmachine") { return "Virtual machine" }
+        if n == "windowserver" { return "WindowServer (display)" }
+        if n == "kernel_task" { return "macOS kernel" }
+        if n.hasPrefix("mds") || n == "mdworker_shared" { return "Spotlight indexing" }
+        if n == "photoanalysisd" || n == "mediaanalysisd" { return "Photos analysis" }
+        return name
+    }
+
+    static func readTopApps(_ done: @escaping ([AppUse], [AppUse]) -> Void) {
         DispatchQueue.global(qos: .utility).async {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/ps")
             p.arguments = ["-Axo", "pid=,pcpu=,rss=,comm="]
             let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
             guard (try? p.run()) != nil else { return }
             let data = pipe.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
-            var agg: [String: (cpu: Double, mem: Double, pid: pid_t, url: URL?)] = [:]
+            var agg: [String: (cpu: Double, mem: Double, pid: pid_t, url: URL?, app: Bool)] = [:]
             for line in (String(data: data, encoding: .utf8) ?? "").split(separator: "\n") {
                 let f = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
                 guard f.count == 4, let pid = pid_t(f[0]), let cpu = Double(f[1]), let rss = Double(f[2]) else { continue }
                 let path = String(f[3])
-                guard let r = path.range(of: ".app/") else { continue }            // apps only, not system daemons
-                let appPath = String(path[..<r.lowerBound]) + ".app"
-                let name = (appPath as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
-                var e = agg[appPath] ?? (0, 0, pid, URL(fileURLWithPath: appPath))
-                e.cpu += cpu; e.mem += rss * 1024
-                if !path.contains("Helper") { e.pid = pid }
-                agg[appPath] = e
-                _ = name
+                let mem = footprint(pid) ?? rss * 1024
+                let key: String, url: URL?, isApp: Bool
+                if let r = path.range(of: ".app/") {          // an app, its helpers counted with it
+                    key = String(path[..<r.lowerBound]) + ".app"; url = URL(fileURLWithPath: key); isApp = true
+                } else {                                      // a background process: counted on its own
+                    key = (path as NSString).lastPathComponent; url = nil; isApp = false
+                }
+                var e = agg[key] ?? (0, 0, pid, url, isApp)
+                e.cpu += cpu; e.mem += mem
+                if isApp && !path.contains("Helper") { e.pid = pid }
+                agg[key] = e
             }
-            let list = agg.map { k, v in
-                AppUse(id: k, name: (k as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: ""),
+            let all = agg.map { k, v in
+                AppUse(id: k, name: v.app ? (k as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "") : friendly(k),
                        cpu: v.cpu, mem: v.mem, pid: v.pid, bundle: v.url)
             }
             .filter { !$0.name.hasPrefix("NotchIsland") }
-            .sorted { $0.cpu > $1.cpu }
-            DispatchQueue.main.async { done(Array(list.prefix(4))) }
+            let cpu = all.filter { $0.bundle != nil }.sorted { $0.cpu > $1.cpu }
+            let mem = all.sorted { $0.mem > $1.mem }
+            DispatchQueue.main.async { done(Array(cpu.prefix(4)), Array(mem.prefix(5))) }
         }
     }
 

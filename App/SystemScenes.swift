@@ -70,7 +70,9 @@ struct SolarScene: View {
                                           Color(red: 0.19, green: 0.82, blue: 0.35), Color(red: 1, green: 0.22, blue: 0.37),
                                           Color(red: 0.75, green: 0.35, blue: 0.95), Color(white: 0.8)]
 
-    private var apps: [SystemMonitor.AppUse] { Array(m.topApps.prefix(5)) }
+    /// Planets are the top CPU users, or the top memory users (apps and background processes) when Memory is picked.
+    @AppStorage("solarByMemory") private var byMemory = false
+    private var apps: [SystemMonitor.AppUse] { Array((byMemory ? m.topMemory : m.topApps).prefix(5)) }
     private var selected: (SystemMonitor.AppUse, Color)? {
         let a = apps
         if let h = hoverID, let i = a.firstIndex(where: { $0.id == h }) { return (a[i], Self.palette[i]) }
@@ -97,19 +99,25 @@ struct SolarScene: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 0) {
-                        cap("Processor")
+                        pick("Processor", on: !byMemory)
                         (Text("\(Int(m.cpu * 100))").font(.system(size: 32, weight: .semibold))
                          + Text("%").font(.system(size: 15, weight: .medium)).foregroundColor(.white.opacity(0.55)))
                             .monospacedDigit().contentTransition(.numericText())
                         Text("\(m.cores.count) cores · \(m.cores.filter { $0 > 0.25 }.count) active").font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55))
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { Haptics.tick(); withAnimation(.easeInOut(duration: 0.25)) { byMemory = false } }
+                    .help("Planets: apps using the most processor")
                     VStack(alignment: .leading, spacing: 2) {
-                        cap("Memory")
+                        pick("Memory", on: byMemory)
                         (Text(String(format: "%.1f", m.memUsed / 1_073_741_824)).font(.system(size: 20, weight: .semibold))
                          + Text(String(format: " of %.0f GB", m.memTotal / 1_073_741_824)).font(.system(size: 10.5, weight: .medium)).foregroundColor(.white.opacity(0.55)))
                             .monospacedDigit()
                         memBar.frame(width: 110, height: 3)
                     }
+                    .contentShape(Rectangle())
+                    .onTapGesture { Haptics.tick(); withAnimation(.easeInOut(duration: 0.25)) { byMemory = true } }
+                    .help("Planets: what's using the most memory, background processes included")
                     Spacer(minLength: 0)
                     HStack(spacing: 6) {
                         chip("bolt.fill", "\(m.battery.percent)%" + (m.battery.charging ? " · charging" : ""))
@@ -120,6 +128,16 @@ struct SolarScene: View {
                 if let (a, c) = selected { appCard(a, c).padding(.top, 30) }
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
+        }
+    }
+
+    /// A section label that doubles as the planets' switch: the active one is bright with a dot.
+    private func pick(_ s: String, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(on ? Color.white : .clear).frame(width: 4, height: 4)
+            Text(s.uppercased()).font(.system(size: 8.5, weight: .semibold)).tracking(1.1)
+                .foregroundStyle(Color.white.opacity(on ? 0.95 : 0.45))
+            Image(systemName: "circle.grid.2x1").font(.system(size: 7)).foregroundStyle(.white.opacity(on ? 0.7 : 0))
         }
     }
 
@@ -160,8 +178,12 @@ struct SolarScene: View {
                     Text(Fmt.bytes(a.mem)).font(.system(size: 18, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 }
             }
-            Button { NSRunningApplication(processIdentifier: a.pid)?.terminate(); Haptics.tick() } label: {
-                Text("Quit app").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
+            Button {
+                Haptics.tick()
+                if let app = NSRunningApplication(processIdentifier: a.pid) { app.terminate() }
+                else if let am = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") { NSWorkspace.shared.open(am) }
+            } label: {
+                Text(NSRunningApplication(processIdentifier: a.pid) != nil ? "Quit app" : "Open Activity Monitor").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
                     .frame(maxWidth: .infinity).frame(height: 22)
                     .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
             }.buttonStyle(.plain)
