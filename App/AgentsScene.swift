@@ -38,7 +38,13 @@ struct AIPage: View {
             }
             .foregroundStyle(.white)
         }
-        .onAppear { u.watch(); plan.watch() }
+        .onAppear {
+            u.watch(); plan.watch()
+            if let top = sessions.first {
+                let target = top.id.hasPrefix("agy-") ? "antigravity" : (top.id.hasPrefix("codex") ? "codex" : "claude")
+                if providers.contains(target) { limitsProvider = target }
+            }
+        }
         .onDisappear { u.unwatch(); plan.unwatch() }
     }
 
@@ -88,14 +94,22 @@ struct AIPage: View {
 
     private var providers: [String] {
         var list = ["claude"]
-        if codex.available { list.append("codex") }
-        if agy.available { list.append("antigravity") }
+        if codex.available || u.codexSnap.weekTokens > 0 { list.append("codex") }
+        if agy.available || u.agySnap.weekTokens > 0 { list.append("antigravity") }
         return list
     }
 
     private var activeProvider: String {
         if providers.contains(limitsProvider) { return limitsProvider }
         return providers.first ?? "claude"
+    }
+
+    private var providerAccent: Color {
+        switch activeProvider {
+        case "codex": return .white
+        case "antigravity": return Tint.antigravity
+        default: return claude
+        }
     }
 
     private func providerLabel(_ p: String) -> String {
@@ -207,7 +221,7 @@ struct AIPage: View {
     // MARK: Usage
 
     private var usageCard: some View {
-        let s = u.snap
+        let s = u.snapshot(for: activeProvider)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 cap("Usage")
@@ -216,7 +230,7 @@ struct AIPage: View {
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
             if !u.loaded {
-                Text("Reading your Claude sessions…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).frame(height: 21)
+                Text("Reading your \(providerLabel(activeProvider)) sessions…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).frame(height: 21)
             } else {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 (Text(tok(s.todayTokens)).font(.system(size: 17, weight: .semibold)) + Text(" today").font(.system(size: 10.5)).foregroundColor(.white.opacity(0.6))).monospacedDigit()
@@ -226,7 +240,7 @@ struct AIPage: View {
             let mx = max(1, s.perDay.max() ?? 1)
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(Array(s.perDay.enumerated()), id: \.offset) { i, v in
-                    RoundedRectangle(cornerRadius: 2).fill(i == s.perDay.count - 1 ? claude : .white.opacity(0.25))
+                    RoundedRectangle(cornerRadius: 2).fill(i == s.perDay.count - 1 ? providerAccent : .white.opacity(0.25))
                         .frame(height: max(2, 24 * CGFloat(v) / CGFloat(mx)))
                 }
             }
@@ -240,10 +254,10 @@ struct AIPage: View {
     // MARK: Projects
 
     private var projectsCard: some View {
-        let ps = Array(u.snap.topProjects.prefix(3))
+        let ps = Array(u.snapshot(for: activeProvider).topProjects.prefix(3))
         let mx = max(1, ps.first?.1 ?? 1)
         return VStack(alignment: .leading, spacing: 4) {
-            cap("Top projects this week")
+            cap(activeProvider == "antigravity" ? "Top sessions this week" : "Top projects this week")
             if ps.isEmpty { Text(u.loaded ? "Nothing yet" : "…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
             ForEach(Array(ps.enumerated()), id: \.offset) { i, p in
                 HStack(spacing: 8) {
@@ -251,7 +265,7 @@ struct AIPage: View {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.1))
-                            Capsule().fill(i == 0 ? claude : .white.opacity(0.75 - Double(i) * 0.2)).frame(width: g.size.width * CGFloat(p.1) / CGFloat(mx))
+                            Capsule().fill(i == 0 ? providerAccent : .white.opacity(0.75 - Double(i) * 0.2)).frame(width: g.size.width * CGFloat(p.1) / CGFloat(mx))
                         }
                     }
                     .frame(width: 56, height: 4)

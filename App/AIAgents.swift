@@ -238,17 +238,34 @@ final class AIUsage: ObservableObject {
         var resetsAt: Date? { windowStart.map { $0.addingTimeInterval(5 * 3600) } }
     }
     @Published private(set) var snap = Snapshot()
+    @Published private(set) var codexSnap = Snapshot()
+    @Published private(set) var agySnap = Snapshot()
     @Published private(set) var loaded = false
     private var timer: Timer?
     private var watching = 0
+
+    func snapshot(for provider: String) -> Snapshot {
+        switch provider {
+        case "codex": return codexSnap
+        case "antigravity": return agySnap
+        default: return snap
+        }
+    }
 
     func watch() { watching += 1; if timer == nil { refresh(); timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.refresh() } } }
     func unwatch() { watching = max(0, watching - 1); if watching == 0 { timer?.invalidate(); timer = nil } }
 
     func refresh() {
         DispatchQueue.global(qos: .utility).async {
-            let s = Self.scanLock.withLock { Self.scan() }
-            DispatchQueue.main.async { if s != self.snap || !self.loaded { self.snap = s }; self.loaded = true }
+            let (claude, codex, agy) = Self.scanLock.withLock {
+                (Self.scan(), Self.scanCodex(), Self.scanAntigravity())
+            }
+            DispatchQueue.main.async {
+                if claude != self.snap || !self.loaded { self.snap = claude }
+                if codex != self.codexSnap || !self.loaded { self.codexSnap = codex }
+                if agy != self.agySnap || !self.loaded { self.agySnap = agy }
+                self.loaded = true
+            }
         }
     }
 
@@ -297,23 +314,101 @@ final class AIUsage: ObservableObject {
         }
         cache = cache.filter { live.contains($0.key) }
 
-        var events: [(Date, Int, String)] = []
+        var events: [(Date, Int, String, String?)] = []
         var seen = Set<String>()
-        var models: [String: Int] = [:]
         for e in cache.values.flatMap(\.events) where e.date > weekAgo {
             guard seen.insert(e.id).inserted else { continue }
-            events.append((e.date, e.tokens, e.project))
-            if let m = e.model, !m.hasPrefix("<"), e.date > Date().addingTimeInterval(-5 * 3600) { models[m, default: 0] += e.tokens }
+            events.append((e.date, e.tokens, e.project, e.model))
         }
-        events.sort { $0.0 < $1.0 }
+        return buildSnapshot(events: events, filterHexProjects: true)
+    }
+
+    private static func scanCodex() -> Snapshot {
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/sessions")
+        let weekAgo = Date().addingTimeInterval(-7 * 86400)
+        let isoFrac = ISO8601DateFormatter(); isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime]
+        let files = (FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey])?.allObjects as? [URL] ?? [])
+            .filter { $0.pathExtension == "jsonl" && ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > weekAgo }
+        var events: [(Date, Int, String, String?)] = []
+        for f in files {
+            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+            var project = "Codex"
+            var model: String?
+            for line in text.split(separator: "\n") {
+                guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+                let type = d["type"] as? String ?? ""
+                let p = d["payload"] as? [String: Any] ?? [:]
+                if type == "session_meta" || type == "turn_context" {
+                    if let cwd = p["cwd"] as? String, !cwd.isEmpty { project = URL(fileURLWithPath: cwd).lastPathComponent }
+                    if let m = p["model"] as? String, !m.isEmpty { model = m }
+                } else if type == "event_msg", (p["type"] as? String) == "token_count",
+                          let tsStr = d["timestamp"] as? String,
+                          let ts = isoFrac.date(from: tsStr) ?? iso.date(from: tsStr),
+                          ts > weekAgo,
+                          let info = p["info"] as? [String: Any],
+                          let last = info["last_token_usage"] as? [String: Any] {
+                    let tokens = (last["total_tokens"] as? Int)
+                        ?? ((last["input_tokens"] as? Int ?? 0) + (last["output_tokens"] as? Int ?? 0))
+                    if tokens > 0 { events.append((ts, tokens, project, model)) }
+                }
+            }
+        }
+        return buildSnapshot(events: events, filterHexProjects: false)
+    }
+
+    private static func scanAntigravity() -> Snapshot {
+        let brain = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/antigravity/brain")
+        let weekAgo = Date().addingTimeInterval(-7 * 86400)
+        let isoFrac = ISO8601DateFormatter(); isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime]
+
+        var titles: [String: String] = [:]
+        if let root = AntigravityDaemon.post(service: "product.v1.ConversationService", method: "ListConversations", body: ["pageSize": 50, "includeArchived": true]),
+           let convs = root["conversations"] as? [[String: Any]] {
+            for c in convs {
+                guard let id = c["id"] as? String else { continue }
+                let ann = (c["annotations"] as? [String: Any])?["title"] as? String ?? ""
+                let sum = (c["state"] as? [String: Any])?["summary"] as? String ?? ""
+                let label = ann.isEmpty ? String(sum.prefix(36)) : ann
+                if !label.isEmpty { titles[id] = label }
+            }
+        }
+
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: brain, includingPropertiesForKeys: nil)) ?? []
+        var events: [(Date, Int, String, String?)] = []
+        for dir in dirs {
+            let log = dir.appendingPathComponent(".system_generated/logs/transcript.jsonl")
+            let mod = (try? log.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            guard mod > weekAgo, let text = try? String(contentsOf: log, encoding: .utf8) else { continue }
+            let convID = dir.lastPathComponent
+            let label = titles[convID] ?? "Session \(convID.prefix(6))"
+            for line in text.split(separator: "\n") where line.contains("\"input_tokens\"") {
+                guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      let tsStr = d["created_at"] as? String,
+                      let ts = iso.date(from: tsStr) ?? isoFrac.date(from: tsStr),
+                      ts > weekAgo else { continue }
+                let tokens = (d["input_tokens"] as? Int ?? 0) + (d["output_tokens"] as? Int ?? 0)
+                if tokens > 0 { events.append((ts, tokens, label, d["model"] as? String)) }
+            }
+        }
+        return buildSnapshot(events: events, filterHexProjects: false)
+    }
+
+    private static func buildSnapshot(events raw: [(Date, Int, String, String?)], filterHexProjects: Bool) -> Snapshot {
+        let sorted = raw.sorted { $0.0 < $1.0 }
+        var models: [String: Int] = [:]
+        let fiveHoursAgo = Date().addingTimeInterval(-5 * 3600)
+        for e in sorted {
+            if let m = e.3, !m.hasPrefix("<"), e.0 > fiveHoursAgo { models[m, default: 0] += e.1 }
+        }
         var s = Snapshot(); s.model = models.max { $0.value < $1.value }?.key
-        // 5-hour windows start with the first message after the previous window ended.
         var start: Date?
-        for e in events { if start == nil || e.0 >= start!.addingTimeInterval(5 * 3600) { start = e.0 } }
+        for e in sorted { if start == nil || e.0 >= start!.addingTimeInterval(5 * 3600) { start = e.0 } }
         if let st = start, st.addingTimeInterval(5 * 3600) > Date() { s.windowStart = st }
         let cal = Calendar.current, now = Date(), today = cal.startOfDay(for: now)
         var proj: [String: Int] = [:]
-        for e in events {
+        for e in sorted {
             s.weekTokens += e.1
             if let st = s.windowStart, e.0 >= st { s.windowTokens += e.1; s.windowMessages += 1 }
             if e.0 >= today { s.todayTokens += e.1 }
@@ -323,8 +418,10 @@ final class AIUsage: ObservableObject {
             if hrs < 24 { s.perHour[23 - hrs] += e.1 }
             proj[e.2, default: 0] += e.1
         }
-        s.topProjects = proj.filter { $0.key.range(of: "^[0-9a-f]{5,}$", options: .regularExpression) == nil }
-            .sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
+        let filtered = filterHexProjects
+            ? proj.filter { $0.key.range(of: "^[0-9a-f]{5,}$", options: .regularExpression) == nil }
+            : proj
+        s.topProjects = filtered.sorted { $0.value > $1.value }.prefix(3).map { ($0.key, $0.value) }
         return s
     }
 
@@ -499,6 +596,15 @@ struct AIPageClassic: View {
         .padding(.leading, 8)
     }
     static func prettyModel(_ m: String) -> String {
+        if m.hasPrefix("gemini-") {
+            let parts = m.replacingOccurrences(of: "gemini-", with: "").split(separator: "-")
+                .filter { !["high", "xhigh", "medium", "low"].contains($0.lowercased()) }
+            return "Gemini " + parts.map { $0.capitalized }.joined(separator: " ")
+        }
+        if m.hasPrefix("gpt-") {
+            let parts = m.replacingOccurrences(of: "gpt-", with: "").split(separator: "-")
+            return "GPT-" + parts.map { $0.capitalized }.joined(separator: " ")
+        }
         let parts = m.replacingOccurrences(of: "claude-", with: "").split(separator: "-")
         guard let name = parts.first else { return m }
         let ver = parts.dropFirst().filter { $0.allSatisfy(\.isNumber) && $0.count <= 2 }.joined(separator: ".")
