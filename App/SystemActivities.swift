@@ -27,7 +27,7 @@ enum SystemActivities {
 final class DownloadWatcher {
     static let shared = DownloadWatcher()
     private var timer: Timer?
-    private var active: [String: (url: URL, size: Int64, finalName: String)] = [:]
+    private var active: [String: (url: URL, size: Int64, finalName: String, started: Date, lastAt: Date, speed: Double)] = [:]
     private let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
     private static let partial = ["crdownload", "download", "part", "opdownload"]
 
@@ -37,16 +37,24 @@ final class DownloadWatcher {
 
     private func scan() {
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])) ?? []
+        let now = Date()
         var seen = Set<String>()
         for url in items where Self.partial.contains(url.pathExtension.lowercased()) {
             let key = url.lastPathComponent
             seen.insert(key)
             let size = Self.size(of: url)
             let finalName = url.deletingPathExtension().lastPathComponent
-            active[key] = (url, size, finalName)
+            let prev = active[key]
+            let dt = prev.map { now.timeIntervalSince($0.lastAt) } ?? 0
+            let instant = (dt > 0.2 && prev != nil) ? max(0, Double(size - prev!.size) / dt) : (prev?.speed ?? 0)
+            let speed = prev.map { $0.speed > 0 ? ($0.speed * 0.6 + instant * 0.4) : instant } ?? 0
+            let started = prev?.started ?? now
+            active[key] = (url, size, finalName, started, now, speed)
             var a = ActivityCenter.shared.activities.first { $0.id == "dl-" + key } ??
                 LiveActivity(id: "dl-" + key, kind: .download, title: finalName, icon: "arrow.down", color: Theme.accent)
-            a.subtitle = ByteCountFormatter.string(fromByteCount: size, countStyle: .file) + " downloaded"
+            a.started = started
+            a.subtitle = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+            a.detail = speed > 1024 ? ByteCountFormatter.string(fromByteCount: Int64(speed), countStyle: .file) + "/s" : nil
             a.appBundleID = nil
             ActivityCenter.shared.upsert(a)
         }
@@ -56,7 +64,9 @@ final class DownloadWatcher {
             let done = folder.appendingPathComponent(info.finalName)
             if FileManager.default.fileExists(atPath: done.path) {
                 var a = LiveActivity(id: "dl-" + key, kind: .download, title: info.finalName,
-                                     subtitle: "Downloaded", icon: "checkmark", color: Theme.green)
+                                     subtitle: ByteCountFormatter.string(fromByteCount: max(info.size, Self.size(of: done)), countStyle: .file),
+                                     icon: "checkmark", color: Theme.green)
+                a.started = info.started
                 a.finished = true
                 a.progress = 1
                 a.fileURL = done

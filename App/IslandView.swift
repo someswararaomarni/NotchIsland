@@ -673,7 +673,213 @@ struct ActivityCard: View {
         return ("Running", Theme.green)
     }
     private func focus(_ bundle: String) {
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first?.activate()
+        AppIcons.activate(bundle)
+    }
+}
+
+/// Refined expanded card for active and completed Downloads.
+struct DownloadCard: View {
+    let activity: LiveActivity
+    var onBack: () -> Void
+
+    private var accent: Color { activity.finished ? Theme.green : Theme.accent }
+    private var ext: String {
+        let e = URL(fileURLWithPath: activity.title).pathExtension.uppercased()
+        return e.isEmpty ? "FILE" : e
+    }
+    private var fileIcon: NSImage {
+        if let u = activity.fileURL { return NSWorkspace.shared.icon(forFile: u.path) }
+        let e = URL(fileURLWithPath: activity.title).pathExtension
+        if #available(macOS 11.0, *), !e.isEmpty, let ut = UTType(filenameExtension: e) {
+            return NSWorkspace.shared.icon(for: ut)
+        }
+        return NSWorkspace.shared.icon(forFile: "/tmp")
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            ZStack {
+                ProgressRing(progress: activity.finished ? 1 : nil, color: accent, size: 78, line: 5) {
+                    Image(nsImage: fileIcon).resizable().interpolation(.high)
+                        .frame(width: 40, height: 40)
+                }
+            }
+            .frame(width: 104, height: 104)
+            .background(GlassTile(tint: accent, radius: 20))
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Text(activity.title)
+                        .font(.system(size: 16 * Appearance.shared.textScale, weight: .bold))
+                        .lineLimit(1)
+                    Text(ext)
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .foregroundStyle(Theme.ink2)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        if !activity.finished { PulseDot(color: accent) }
+                        Text(activity.finished ? "Downloaded" : "Downloading")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(accent.opacity(0.16), in: Capsule())
+                }
+
+                HStack(spacing: 12) {
+                    Label(activity.subtitle.isEmpty ? "0 KB" : activity.subtitle, systemImage: "arrow.down.circle")
+                    if let speed = activity.detail, !activity.finished {
+                        Label(speed, systemImage: "gauge.with.needle")
+                            .foregroundStyle(accent)
+                    }
+                    if let started = activity.started {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            let t = max(0, Int((activity.finished ? activity.updated : Date()).timeIntervalSince(started)))
+                            Label(t >= 60 ? "\(t / 60)m \(t % 60)s" : "\(t)s", systemImage: "clock")
+                        }
+                    }
+                }
+                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(Theme.ink2)
+
+                if !activity.finished {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                        .tint(accent)
+                } else {
+                    Text("Saved in ~/Downloads")
+                        .font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 7) {
+                    if let file = activity.fileURL {
+                        Button("Open") { NSWorkspace.shared.open(file) }
+                            .buttonStyle(PillButtonStyle(fill: .white, fg: .black, height: 26))
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+                            Label("Finder", systemImage: "folder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        Button { QuickLook.shared.show(file) } label: {
+                            Label("Preview", systemImage: "eye")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    } else {
+                        Button {
+                            NSWorkspace.shared.open(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0])
+                        } label: {
+                            Label("Open Downloads", systemImage: "folder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                    Spacer()
+                    Button { ActivityCenter.shared.remove(activity.id); onBack() } label: {
+                        Label("Dismiss", systemImage: "xmark")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Refined expanded card for Low Battery, Slow Charger, and Charging alerts.
+struct PowerCard: View {
+    let activity: LiveActivity
+    var onSystem: () -> Void
+    var onBack: () -> Void
+
+    @State private var info = BatteryInfo.read()
+    private var isLow: Bool { activity.title.localizedCaseInsensitiveContains("low") }
+    private var accent: Color { activity.color }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            ZStack {
+                ProgressRing(progress: activity.progress ?? (Double(info.percent) / 100),
+                             color: accent, size: 78, line: 6) {
+                    VStack(spacing: 0) {
+                        Text("\(info.present ? info.percent : Int((activity.progress ?? 0) * 100))%")
+                            .font(.system(size: 20, weight: .bold)).monospacedDigit()
+                        Text(info.charging ? "CHARGING" : "BATTERY")
+                            .font(.system(size: 8.5, weight: .semibold)).foregroundStyle(Theme.ink2)
+                    }
+                }
+            }
+            .frame(width: 104, height: 104)
+            .background(GlassTile(tint: accent, radius: 20))
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Image(systemName: activity.icon).font(.system(size: 14, weight: .bold)).foregroundStyle(accent)
+                    Text(activity.title)
+                        .font(.system(size: 17 * Appearance.shared.textScale, weight: .bold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        if isLow { PulseDot(color: Theme.red) }
+                        Text(isLow ? "Plug in soon" : (info.charging ? "Charging" : "Power"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(accent)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(accent.opacity(0.16), in: Capsule())
+                }
+
+                HStack(spacing: 12) {
+                    if let m = info.minutesLeft {
+                        let t = m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m"
+                        Label(info.charging ? "\(t) to full" : "\(t) left", systemImage: "clock")
+                    } else if !activity.subtitle.isEmpty {
+                        Label(activity.subtitle, systemImage: "bolt")
+                    }
+                    if let w = info.chargingWatts {
+                        Label(String(format: "+%.0fW in", w), systemImage: "bolt.fill").foregroundStyle(Theme.green)
+                    } else if let w = info.drawWatts {
+                        Label(String(format: "%.1fW draw", w), systemImage: "flame").foregroundStyle(isLow ? Theme.orange : Theme.ink2)
+                    }
+                    if let h = info.health {
+                        Label("\(h)% health", systemImage: "heart")
+                    }
+                }
+                .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(Theme.ink2)
+
+                if isLow {
+                    Text("Dimming the display or closing heavy apps will stretch remaining battery.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 7) {
+                    if isLow {
+                        Button {
+                            DisplayController.shared.step(CGMainDisplayID(), by: -0.25)
+                            Haptics.tick()
+                        } label: {
+                            Label("Dim display", systemImage: "sun.min.fill")
+                        }
+                        .buttonStyle(PillButtonStyle(fill: Theme.orange, fg: .black, height: 26))
+                    }
+                    Button { onSystem() } label: {
+                        Label("Battery details", systemImage: "battery.75")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    Spacer()
+                    Button { ActivityCenter.shared.remove(activity.id); onBack() } label: {
+                        Label("Dismiss", systemImage: "xmark")
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { info = BatteryInfo.read() }
     }
 }
 

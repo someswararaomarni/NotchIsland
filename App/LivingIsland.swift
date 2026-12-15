@@ -23,6 +23,7 @@ enum LivingLayout {
             switch now {
             case .activity(let a):
                 if a.id == "vault-add" { return CGSize(width: 680, height: 160) }
+                if a.kind == .download || a.id == "power" { return CGSize(width: 680, height: 184) }
                 if a.permissionPending, let ap = a.approval {
                     return CGSize(width: 680, height: ap.kind == .command ? 236 : 292)
                 }
@@ -96,6 +97,8 @@ struct LivingExpanded: View {
                     case .activity(let a):
                         StackedNow(current: a.id) {
                             if a.id == "vault-add" { VaultAddCard(activity: a) { go(.detail(.vault)) } }
+                            else if a.kind == .download { DownloadCard(activity: a) { go(.hub) } }
+                            else if a.id == "power" { PowerCard(activity: a, onSystem: { go(.detail(.system)) }) { go(.hub) } }
                             else if a.permissionPending, a.approval != nil { ApprovalCard(activity: a) }
                             else if a.kind == .agent { AgentCard(activity: a) }
                             else if a.id.hasPrefix(CalendarStore.reminderPrefix), let e = CalendarStore.shared.event(forActivity: a.id) { MeetingCard(activity: a, event: e) }
