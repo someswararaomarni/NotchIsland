@@ -164,13 +164,13 @@ struct ApprovalCard: View {
                     if activity.id.hasPrefix("agy-") {
                         chip("Ask in app", icon: "sparkles") {
                             ActivityCenter.shared.answer(activity.id, .terminal)
-                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                            AppIcons.activate(b)
                         }
                         .help("Ask in Antigravity instead")
                     } else {
                         Button {
                             ActivityCenter.shared.answer(activity.id, .terminal)
-                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                            AppIcons.activate(b)
                         } label: { Image(systemName: "terminal") }
                         .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
                         .help("Answer in \(activity.title) instead")

@@ -435,6 +435,18 @@ enum AppIcons {
         cache[bundle] = img
         return img
     }
+
+    static func activate(_ bundle: String?) {
+        guard let bundle else { return }
+        if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
+            app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            let cfg = NSWorkspace.OpenConfiguration()
+            cfg.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: cfg)
+        }
+    }
 }
 
 struct Equalizer: View {

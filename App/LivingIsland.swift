@@ -433,7 +433,7 @@ struct AgentCard: View {
             }
             HStack(spacing: 8) {
                 if let b = activity.appBundleID {
-                    Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
+                    Button { AppIcons.activate(b) } label: {
                         Text(activity.needsInput ? (activity.id.hasPrefix("agy-") ? "Open in Antigravity" : "Answer in terminal") : "Open")
                     }
                     .buttonStyle(GlowPill(color: activity.needsInput ? Theme.orange : state.1))

@@ -376,7 +376,7 @@ private struct SessionRow: View {
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
     private func open() {
-        if let b = a.appBundleID, let app = NSRunningApplication.runningApplications(withBundleIdentifier: b).first { app.activate() }
+        AppIcons.activate(a.appBundleID)
     }
     private func elapsed(_ s: Date) -> String {
         let t = Int(Date().timeIntervalSince(s)); return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
