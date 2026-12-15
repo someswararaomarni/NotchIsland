@@ -61,6 +61,11 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.6", [
+            ("arrow.down.circle.fill", "Refined Download card", "File-type icon, live download speed, elapsed time, and Quick Look preview when done."),
+            ("battery.25", "Refined Low Battery alert", "Battery ring, time left, live wattage, and one-click Dim display."),
+            ("sparkles", "Interactive Antigravity questions", "Answer options directly from the island or click Open in Antigravity to jump straight to the window."),
+        ]),
         ("1.4.5", [
             ("sparkles", "Auto-mode friendly Antigravity", "Minor commands and edits run quietly without nagging; only questions and prompts surface in the island with Open in Antigravity."),
             ("gauge.with.dots.needle.67percent", "Agent-aware card footers", "Live agent cards show the matching provider's quota instead of Claude's."),
