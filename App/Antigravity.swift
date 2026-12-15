@@ -213,10 +213,15 @@ final class AntigravityWatcher {
         for (convID, _) in running where !activeIDs.contains(convID) {
             running.removeValue(forKey: convID)
             let id = "agy-" + convID
+            if center.hasPending.contains(id) {
+                center.resolvedElsewhere(id, label: "Answered in Antigravity, card closed")
+            }
             center.update(id) { a in
                 a.finished = true
                 a.needsInput = false
                 a.permissionPending = false
+                a.approval = nil
+                a.detail = nil
                 a.color = Theme.green
                 a.steps = a.steps.map { var s = $0; if s.state == .current { s.state = .done }; return s }
             }
@@ -256,7 +261,7 @@ enum AntigravityHookMapper {
 
         if ["PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"].contains(event),
            center.hasPending.contains(id) {
-            center.resolvedElsewhere(id)
+            center.resolvedElsewhere(id, label: "Answered in Antigravity, card closed")
         }
 
         switch event {

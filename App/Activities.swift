@@ -107,11 +107,12 @@ final class ActivityCenter: ObservableObject {
         pendingPermissions[id] = respond
     }
 
-    /// You answered in the terminal (Claude moved on): close the island's card without sending anything.
-    func resolvedElsewhere(_ id: String) {
-        guard let respond = pendingPermissions.removeValue(forKey: id) else { return }
-        respond(.terminal)
-        ApprovalLog.shared.add("Answered in Claude, card closed")
+    /// You answered in the terminal (or host app): close the island's card without sending anything.
+    func resolvedElsewhere(_ id: String, label: String = "Answered in app, card closed") {
+        if let respond = pendingPermissions.removeValue(forKey: id) {
+            respond(.terminal)
+            ApprovalLog.shared.add(label)
+        }
         update(id) { $0.permissionPending = false; $0.needsInput = false; $0.approval = nil; $0.detail = nil }
     }
     var hasPending: Set<String> { Set(pendingPermissions.keys) }
@@ -403,12 +404,12 @@ final class LocalServer {
             NSLog("NotchIsland: port \(Self.port) unavailable"); return
         }
         listener.newConnectionHandler = { [weak self] conn in self?.serve(conn) }
-        listener.start(queue: .global(qos: .utility))
+        listener.start(queue: .global(qos: .userInteractive))
         self.listener = listener
     }
 
     private func serve(_ conn: NWConnection) {
-        conn.start(queue: .global(qos: .utility))
+        conn.start(queue: .global(qos: .userInteractive))
         receive(conn, buffer: Data())
     }
 
@@ -431,10 +432,19 @@ final class LocalServer {
                     // Held approval: if Claude hangs up (you answered in the terminal), close the island's card right away.
                     let session = ((try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any])?["session_id"] as? String ?? "claude"
                     let pre = req.path.contains("agent=codex") ? "codexcli-" : "claude-"
+                    let label = req.path.contains("agent=codex") ? "Answered in Codex, card closed" : "Answered in Claude, card closed"
                     Self.watchHangUp(conn) {
                         guard !sent else { return }
                         sent = true
-                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere(pre + session) }
+                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere(pre + session, label: label) }
+                    }
+                } else if req.path.hasPrefix("/hook/antigravity-permission") {
+                    let convID = ((try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any])?["conversationId"] as? String ?? "antigravity"
+                    let id = "agy-" + convID
+                    Self.watchHangUp(conn) {
+                        guard !sent else { return }
+                        sent = true
+                        DispatchQueue.main.async { ActivityCenter.shared.resolvedElsewhere(id, label: "Answered in Antigravity, card closed") }
                     }
                 }
             } else if done || error != nil || buf.count > (1 << 20) {
