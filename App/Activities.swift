@@ -14,7 +14,7 @@ struct ActivityStep: Identifiable, Equatable {
 
 /// What an agent is asking to do, shown in full on the approval card.
 struct Approval: Equatable {
-    enum Kind: Equatable { case command, edit, plan, other }
+    enum Kind: Equatable { case command, edit, plan, question, other }
     var kind: Kind
     var tool: String
     var command: String?          // Bash

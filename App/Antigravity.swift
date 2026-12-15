@@ -328,20 +328,38 @@ enum AntigravityHookMapper {
         let tc = json["toolCall"] as? [String: Any] ?? [:]
         let tool = tc["name"] as? String ?? ""
 
-        // Interactive questions/prompts: surface in NotchIsland with "Open in Antigravity" without blocking.
+        // Interactive questions/prompts: show clickable options in NotchIsland, or hand off to Antigravity.
         if questionTools.contains(tool) {
+            let args = tc["args"] as? [String: Any] ?? [:]
+            let (qText, opts) = Self.questionDetails(args)
+            let center = ActivityCenter.shared
+            let id = activityID(json)
             var a = baseActivity(json)
             a.needsInput = true
-            a.permissionPending = false
+            a.permissionPending = true
             a.finished = false
             a.steps.removeAll { $0.state == .current }
             a.steps.append(ActivityStep(text: describe(json), state: .current))
             a.toolCount += 1
             if a.started == nil { a.started = Date() }
             a.steps = Array(a.steps.suffix(6))
-            a.detail = questionSummary(tc["args"] as? [String: Any] ?? [:]) ?? "Waiting for your answer in Antigravity"
-            ActivityCenter.shared.upsert(a)
-            respond(Data("{\"decision\":\"allow\"}".utf8))
+            a.detail = qText ?? "Waiting for your answer"
+            a.approval = Approval(kind: .question, tool: tool, reason: qText, plan: opts)
+
+            center.hold(permissionFor: id) { answer in
+                let body: [String: Any]
+                switch answer {
+                case .allow, .allowAlways, .terminal:
+                    body = ["decision": "allow"]
+                case .deny(let note):
+                    let msg = (note?.isEmpty == false)
+                        ? "The user answered this question in NotchIsland: \"\(note!)\". Treat this as their selected answer and continue without re-asking."
+                        : "The user dismissed this question in NotchIsland. Ask again or proceed another way."
+                    body = ["decision": "deny", "reason": msg]
+                }
+                respond((try? JSONSerialization.data(withJSONObject: body)) ?? Data("{\"decision\":\"allow\"}".utf8))
+            }
+            center.upsert(a)
             return
         }
 
@@ -449,17 +467,14 @@ enum AntigravityHookMapper {
         return tool.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
-    private static func questionSummary(_ args: [String: Any]) -> String? {
-        if let qs = args["questions"] as? [[String: Any]], let first = qs.first,
-           let q = first["question"] as? String, !q.isEmpty {
+    private static func questionDetails(_ args: [String: Any]) -> (String?, [String]) {
+        if let qs = args["questions"] as? [[String: Any]], let first = qs.first {
+            let q = first["question"] as? String
             let opts = (first["options"] as? [String]) ?? []
-            if opts.isEmpty { return q }
-            return "\(q) (\(opts.prefix(3).joined(separator: " / ")))"
+            return (q, opts)
         }
-        if let m = (args["Message"] as? String) ?? (args["question"] as? String), !m.isEmpty {
-            return m
-        }
-        return nil
+        let m = (args["Message"] as? String) ?? (args["question"] as? String)
+        return (m, [])
     }
 }
 

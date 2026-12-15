@@ -55,6 +55,7 @@ struct ApprovalCard: View {
         case .command: return "wants to run a command"
         case .edit: return ap.added > 0 && ap.removed == 0 && ["Write", "write_file", "write_to_file"].contains(ap.tool) ? "wants to create a file" : "wants to edit a file"
         case .plan: return "has a plan"
+        case .question: return "is asking"
         case .other: return "wants to use \(ap.tool)"
         }
     }
@@ -116,6 +117,30 @@ struct ApprovalCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(GlassTile(tint: nil, radius: 10))
+        case .question:
+            VStack(alignment: .leading, spacing: 8) {
+                if let q = ap.reason, !q.isEmpty {
+                    Text(q).font(Theme.md(.medium)).foregroundStyle(Theme.ink).lineLimit(3)
+                }
+                if !ap.plan.isEmpty {
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(ap.plan, id: \.self) { opt in
+                                Button { answer(.deny(opt)) } label: {
+                                    HStack(spacing: 8) {
+                                        Circle().strokeBorder(accent.opacity(0.8), lineWidth: 1.5).frame(width: 12, height: 12)
+                                        Text(opt).font(Theme.md(.regular)).foregroundStyle(Theme.ink).lineLimit(2)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.07)))
+                                }
+                                .buttonStyle(PressableStyle())
+                            }
+                        }
+                    }
+                }
+            }
         case .other:
             Text(ap.reason ?? activity.detail ?? ap.tool).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -143,6 +168,23 @@ struct ApprovalCard: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 7) {
+                if ap.kind == .question {
+                    chip(noting ? "Cancel" : "Type answer…", icon: noting ? "xmark" : "square.and.pencil", dashed: true) { toggleNote() }
+                    Spacer(minLength: 0)
+                    if let b = activity.appBundleID {
+                        Button {
+                            ActivityCenter.shared.answer(activity.id, .allow)
+                            AppIcons.activate(b)
+                        } label: {
+                            Label("Open in Antigravity", systemImage: "sparkles")
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 13).frame(height: 30)
+                                .background(Capsule().fill(LinearGradient(colors: [accent, accent.opacity(0.78)], startPoint: .top, endPoint: .bottom)))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                } else {
                 Button { answer(.allow) } label: {
                     Label(ap.kind == .plan ? "Approve plan" : (ap.kind == .edit ? "Allow edit" : "Allow"), systemImage: "checkmark")
                         .font(.system(size: 12.5, weight: .bold))
@@ -176,8 +218,9 @@ struct ApprovalCard: View {
                         .help("Answer in \(activity.title) instead")
                     }
                 }
+                }
             }
-            if !noting {
+            if !noting, ap.kind != .question {
                 Button { answer(.deny(nil)) } label: {
                     Text("Deny · Esc").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.red.opacity(0.85))
                 }
@@ -197,6 +240,7 @@ struct ApprovalCard: View {
             return ["Explain first", "Not now"]
         case .edit: return ["Smaller change", "Don't touch this file"]
         case .plan: return ["Simplify it", "Add tests", "Ask me first"]
+        case .question: return []
         case .other: return ["Not now", "Explain first"]
         }
     }
