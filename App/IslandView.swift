@@ -349,6 +349,7 @@ struct CompactView: View {
             Spacer().frame(width: notchWidth)
             HStack(spacing: 6) {
                 if let a = acts.first, a.needsInput {
+                    if acts.count > 1 { Text("+\(acts.count - 1)").foregroundStyle(Theme.ink3) }
                     Text(a.kind == .agent ? "needs you" : "Now")
                     PulseDot(color: Theme.orange)
                 } else if ambient.joinNow != nil {

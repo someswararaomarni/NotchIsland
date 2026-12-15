@@ -57,6 +57,11 @@ enum NowContent: Equatable {
 extension IslandState {
     /// The "Now" content: focused or most important unfinished activity, else playing music.
     func nowContent(live: ActivityCenter, music: MusicController) -> NowContent? {
+        if let urgent = live.sorted.first(where: { $0.needsInput && !$0.finished }) {
+            if let id = focusedActivity, id == urgent.id { return .activity(urgent) }
+            if let id = focusedActivity, let cur = live.activities.first(where: { $0.id == id }), cur.needsInput { return .activity(cur) }
+            return .activity(urgent)
+        }
         if focusedActivity == "__music", !music.title.isEmpty { return .music }
         if let id = focusedActivity, let a = live.activities.first(where: { $0.id == id }) { return .activity(a) }
         if let a = live.top, !a.finished { return .activity(a) }

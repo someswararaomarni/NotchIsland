@@ -269,7 +269,9 @@ enum AntigravityHookMapper {
             var a = baseActivity(json)
             a.finished = false; a.needsInput = false; a.detail = nil; a.color = Tint.antigravity
             let proj = projectName(json)
-            if !proj.isEmpty { a.subtitle = proj }
+            if !proj.isEmpty, (a.subtitle.isEmpty || a.subtitle == "Working" || a.subtitle == "Antigravity") {
+                a.subtitle = proj
+            }
             if let input = json["lastUserInput"] as? String, !input.isEmpty {
                 let clean = input.replacingOccurrences(of: "\n", with: " ")
                 if a.prompt != clean {
@@ -346,7 +348,7 @@ enum AntigravityHookMapper {
             let body: [String: Any]
             switch answer {
             case .allow, .allowAlways:
-                body = ["decision": AntigravitySetup.alsoAskInApp ? "ask" : "allow"]
+                body = ["decision": "allow"]
             case .deny(let note):
                 let msg = (note?.isEmpty == false)
                     ? ClaudeHookMapper.guidance(for: note!)
@@ -431,11 +433,6 @@ enum AntigravitySetup {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/hooks.json")
     }
 
-    static var alsoAskInApp: Bool {
-        get { UserDefaults.standard.object(forKey: "agyAlsoAskInApp") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "agyAlsoAskInApp") }
-    }
-
     static var isInstalled: Bool {
         guard let t = try? String(contentsOf: hooksURL) else { return false }
         return t.contains("/hook/antigravity") || t.contains("\\/hook\\/antigravity")
@@ -485,38 +482,29 @@ enum AntigravitySetup {
 
 struct AntigravitySetupRow: View {
     @State private var installed = AntigravitySetup.isInstalled
-    @AppStorage("agyAlsoAskInApp") private var alsoAskInApp = true
     @State private var message: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .frame(width: 32, height: 32)
-                    .background(Tint.antigravity.opacity(installed ? 1 : 0.25), in: Circle())
-                    .foregroundStyle(installed ? .white : Tint.antigravity)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Antigravity live activity").font(.system(size: 13, weight: .bold))
-                    Text(message ?? (installed ? "Connected: steps, Allow / Deny and “done” show in the island"
-                                               : AntigravityDaemon.isAppInstalled ? "Adds hooks to ~/.gemini/config/hooks.json (backup kept)"
-                                                                                   : "Install Antigravity first; running sessions & limits still sync"))
-                        .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
-                }
-                Spacer()
-                Button(installed ? "Remove" : "Set Up") {
-                    do {
-                        if installed { try AntigravitySetup.uninstall() } else { try AntigravitySetup.install() }
-                        installed = AntigravitySetup.isInstalled; message = nil
-                    } catch { message = error.localizedDescription }
-                }
-                .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Tint.antigravity))
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .frame(width: 32, height: 32)
+                .background(Tint.antigravity.opacity(installed ? 1 : 0.25), in: Circle())
+                .foregroundStyle(installed ? .white : Tint.antigravity)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Antigravity live activity").font(.system(size: 13, weight: .bold))
+                Text(message ?? (installed ? "Connected: steps, Allow / Deny and “done” show in the island"
+                                           : AntigravityDaemon.isAppInstalled ? "Adds hooks to ~/.gemini/config/hooks.json (backup kept)"
+                                                                               : "Install Antigravity first; running sessions & limits still sync"))
+                    .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
             }
-            if installed {
-                Toggle("Also confirm in Antigravity app", isOn: $alsoAskInApp)
-                    .toggleStyle(.switch).controlSize(.mini)
-                    .font(.system(size: 11)).foregroundStyle(Theme.ink2)
-                    .padding(.leading, 42)
+            Spacer()
+            Button(installed ? "Remove" : "Set Up") {
+                do {
+                    if installed { try AntigravitySetup.uninstall() } else { try AntigravitySetup.install() }
+                    installed = AntigravitySetup.isInstalled; message = nil
+                } catch { message = error.localizedDescription }
             }
+            .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Tint.antigravity))
         }
     }
 }

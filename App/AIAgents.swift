@@ -53,7 +53,7 @@ struct ApprovalCard: View {
     private var verb: String {
         switch ap.kind {
         case .command: return "wants to run a command"
-        case .edit: return ap.added > 0 && ap.removed == 0 && ap.tool == "Write" ? "wants to create a file" : "wants to edit a file"
+        case .edit: return ap.added > 0 && ap.removed == 0 && ["Write", "write_file", "write_to_file"].contains(ap.tool) ? "wants to create a file" : "wants to edit a file"
         case .plan: return "has a plan"
         case .other: return "wants to use \(ap.tool)"
         }
@@ -161,12 +161,20 @@ struct ApprovalCard: View {
                 chip(noting ? "Cancel" : "Type…", icon: noting ? "xmark" : "square.and.pencil", dashed: true) { toggleNote() }
                 Spacer(minLength: 0)
                 if let b = activity.appBundleID {
-                    Button {
-                        ActivityCenter.shared.answer(activity.id, .terminal)
-                        NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
-                    } label: { Image(systemName: "terminal") }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
-                    .help("Answer in \(activity.title) instead")
+                    if activity.id.hasPrefix("agy-") {
+                        chip("Ask in app", icon: "sparkles") {
+                            ActivityCenter.shared.answer(activity.id, .terminal)
+                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                        }
+                        .help("Ask in Antigravity instead")
+                    } else {
+                        Button {
+                            ActivityCenter.shared.answer(activity.id, .terminal)
+                            NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
+                        } label: { Image(systemName: "terminal") }
+                        .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
+                        .help("Answer in \(activity.title) instead")
+                    }
                 }
             }
             if !noting {

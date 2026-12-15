@@ -93,15 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? ClaudeHookInstaller.install()
         }
         // When an agent needs you, pop the island open on its card for a few seconds.
+        var closeWork: DispatchWorkItem?
         ActivityCenter.shared.onNeedsAttention = { [weak self] activity in
             guard let self, let island = self.activeIsland, !island.state.fullscreen else { return }   // no pop-ups over full-screen video
             Feedback.play(.needsYou)
             island.state.focusedActivity = activity.id
             island.state.setExpanded(true)
             island.state.route = .now
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-                if !(island.panel.frame.contains(NSEvent.mouseLocation)) { island.state.setExpanded(false) }
+            closeWork?.cancel()
+            let work = DispatchWorkItem {
+                let anyNeedsInput = ActivityCenter.shared.activities.contains { $0.needsInput && !$0.finished }
+                if !anyNeedsInput, !(island.panel.frame.contains(NSEvent.mouseLocation)) {
+                    island.state.setExpanded(false)
+                }
             }
+            closeWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
         }
         // Debug: NI_EXPANDED=music|screenshots|vault|controls opens the island on launch.
         if let t = ProcessInfo.processInfo.environment["NI_EXPANDED"] {
