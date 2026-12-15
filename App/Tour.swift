@@ -61,6 +61,12 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.4", [
+            ("sparkles", "Antigravity integration", "Live sessions, model quotas, and Allow / Deny / Ask in app prompts directly from the island."),
+            ("chart.bar.fill", "Per-agent AI details", "Switching between Claude, Codex, and Antigravity updates limits, usage, and top projects together."),
+            ("rectangle.stack", "Parallel conversations", "Run multiple Antigravity sessions at once; pending approvals stay visible and switch automatically."),
+            ("cpu", "Honest System & Memory", "Top memory users include background processes, and CPU shows each app's share of the whole Mac."),
+        ]),
         ("1.4.3", [
             ("calendar.badge.clock", "Next meeting by the notch", "Your next meeting and the weather on the closed island, with Join 2 minutes before a call."),
             ("video.fill", "New meeting card", "A countdown ring in the calendar's colour; Google events open in Google Calendar."),
