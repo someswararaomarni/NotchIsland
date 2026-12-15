@@ -61,6 +61,10 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.5", [
+            ("sparkles", "Auto-mode friendly Antigravity", "Minor commands and edits run quietly without nagging; only questions and prompts surface in the island with Open in Antigravity."),
+            ("gauge.with.dots.needle.67percent", "Agent-aware card footers", "Live agent cards show the matching provider's quota instead of Claude's."),
+        ]),
         ("1.4.4", [
             ("sparkles", "Antigravity integration", "Live sessions, model quotas, and Allow / Deny / Ask in app prompts directly from the island."),
             ("chart.bar.fill", "Per-agent AI details", "Switching between Claude, Codex, and Antigravity updates limits, usage, and top projects together."),
