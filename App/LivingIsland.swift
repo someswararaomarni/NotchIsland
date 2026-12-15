@@ -424,26 +424,40 @@ struct AgentCard: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
-            if let b = activity.appBundleID {
-                Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
-                    Text(activity.needsInput ? "Answer in terminal" : "Open")
-                }
-                .buttonStyle(GlowPill(color: activity.needsInput ? Theme.orange : state.1))
+        VStack(alignment: .leading, spacing: 6) {
+            if activity.needsInput, let detail = activity.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color(red: 1, green: 0.84, blue: 0.58))
+                    .lineLimit(2)
             }
-            Button { ActivityCenter.shared.remove(activity.id) } label: { Text("Dismiss") }
-                .buttonStyle(A1Pill(fill: Color.white.opacity(0.07), ink: Theme.ink.opacity(0.8)))
-            Spacer()
-            Group {
-                if let f = PlanLimits.shared.five {
-                    Text("\(Int(f.percent.rounded()))% of 5h limit" + (f.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
-                        .foregroundStyle(f.percent >= 90 ? PlanLimits.color(f.percent) : Theme.ink3)
-                } else if let r = usage.snap.resetsAt {
-                    Text("\(AIUsage.fmt(usage.snap.windowTokens)) this window · resets \(r.formatted(date: .omitted, time: .shortened))")
-                        .foregroundStyle(Theme.ink3)
+            HStack(spacing: 8) {
+                if let b = activity.appBundleID {
+                    Button { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate() } label: {
+                        Text(activity.needsInput ? (activity.id.hasPrefix("agy-") ? "Open in Antigravity" : "Answer in terminal") : "Open")
+                    }
+                    .buttonStyle(GlowPill(color: activity.needsInput ? Theme.orange : state.1))
                 }
+                Button { ActivityCenter.shared.remove(activity.id) } label: { Text("Dismiss") }
+                    .buttonStyle(A1Pill(fill: Color.white.opacity(0.07), ink: Theme.ink.opacity(0.8)))
+                Spacer()
+                Group {
+                    if activity.id.hasPrefix("agy-"), let p = AntigravityLimits.shared.primary {
+                        Text("\(Int(p.percent.rounded()))% of \(p.label)" + (p.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
+                            .foregroundStyle(p.percent >= 90 ? PlanLimits.color(p.percent) : Theme.ink3)
+                    } else if activity.id.hasPrefix("codex"), let p = CodexLimits.shared.primary {
+                        Text("\(Int(p.percent.rounded()))% of \(CodexLimits.name(p))" + (p.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
+                            .foregroundStyle(p.percent >= 90 ? PlanLimits.color(p.percent) : Theme.ink3)
+                    } else if let f = PlanLimits.shared.five {
+                        Text("\(Int(f.percent.rounded()))% of 5h limit" + (f.resetsAt.map { " · resets \($0.formatted(date: .omitted, time: .shortened))" } ?? ""))
+                            .foregroundStyle(f.percent >= 90 ? PlanLimits.color(f.percent) : Theme.ink3)
+                    } else if let r = usage.snap.resetsAt {
+                        Text("\(AIUsage.fmt(usage.snap.windowTokens)) this window · resets \(r.formatted(date: .omitted, time: .shortened))")
+                            .foregroundStyle(Theme.ink3)
+                    }
+                }
+                .font(.system(size: 11)).lineLimit(1)
             }
-            .font(.system(size: 11)).lineLimit(1)
         }
         .onAppear { usage.watch() }
         .onDisappear { usage.unwatch() }

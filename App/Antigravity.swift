@@ -297,7 +297,7 @@ enum AntigravityHookMapper {
         case "PostToolUse":
             var a = baseActivity(json)
             if let i = a.steps.lastIndex(where: { $0.state == .current }) { a.steps[i].state = .done }
-            a.needsInput = false; a.detail = nil
+            a.needsInput = false; a.detail = nil; a.approval = nil
             center.upsert(a)
 
         case "Stop":
@@ -316,6 +316,10 @@ enum AntigravityHookMapper {
         "replace_file_content", "multi_replace_file_content"
     ]
 
+    private static let questionTools: Set<String> = [
+        "ask_question", "ask_user_question", "request_user_input", "notify_user"
+    ]
+
     static func needsApproval(_ tool: String) -> Bool {
         approvalTools.contains(tool) || tool.hasPrefix("browser_")
     }
@@ -323,8 +327,26 @@ enum AntigravityHookMapper {
     static func handlePermission(_ json: [String: Any], respond: @escaping (Data) -> Void) {
         let tc = json["toolCall"] as? [String: Any] ?? [:]
         let tool = tc["name"] as? String ?? ""
-        // Non-mutating tools update the live step and return immediately without blocking.
-        guard needsApproval(tool) else {
+
+        // Interactive questions/prompts: surface in NotchIsland with "Open in Antigravity" without blocking.
+        if questionTools.contains(tool) {
+            var a = baseActivity(json)
+            a.needsInput = true
+            a.permissionPending = false
+            a.finished = false
+            a.steps.removeAll { $0.state == .current }
+            a.steps.append(ActivityStep(text: describe(json), state: .current))
+            a.toolCount += 1
+            if a.started == nil { a.started = Date() }
+            a.steps = Array(a.steps.suffix(6))
+            a.detail = questionSummary(tc["args"] as? [String: Any] ?? [:]) ?? "Waiting for your answer in Antigravity"
+            ActivityCenter.shared.upsert(a)
+            respond(Data("{\"decision\":\"allow\"}".utf8))
+            return
+        }
+
+        // In Auto mode (default), commands & edits run immediately without nagging; opt-in via Settings › AI.
+        guard AntigravitySetup.promptForTools, needsApproval(tool) else {
             handle(json)
             respond(Data("{\"decision\":\"allow\"}".utf8))
             return
@@ -419,10 +441,25 @@ enum AntigravityHookMapper {
             }
         case "search_web":
             if let q = args["query"] as? String { return "Search: " + String(q.prefix(40)) }
+        case "ask_question", "ask_user_question", "request_user_input", "notify_user":
+            return "Waiting for your answer"
         default:
             break
         }
         return tool.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    private static func questionSummary(_ args: [String: Any]) -> String? {
+        if let qs = args["questions"] as? [[String: Any]], let first = qs.first,
+           let q = first["question"] as? String, !q.isEmpty {
+            let opts = (first["options"] as? [String]) ?? []
+            if opts.isEmpty { return q }
+            return "\(q) (\(opts.prefix(3).joined(separator: " / ")))"
+        }
+        if let m = (args["Message"] as? String) ?? (args["question"] as? String), !m.isEmpty {
+            return m
+        }
+        return nil
     }
 }
 
@@ -431,6 +468,11 @@ enum AntigravityHookMapper {
 enum AntigravitySetup {
     static var hooksURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/config/hooks.json")
+    }
+
+    static var promptForTools: Bool {
+        get { UserDefaults.standard.bool(forKey: "agyPromptForTools") }
+        set { UserDefaults.standard.set(newValue, forKey: "agyPromptForTools") }
     }
 
     static var isInstalled: Bool {
@@ -482,29 +524,38 @@ enum AntigravitySetup {
 
 struct AntigravitySetupRow: View {
     @State private var installed = AntigravitySetup.isInstalled
+    @AppStorage("agyPromptForTools") private var promptForTools = false
     @State private var message: String?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .frame(width: 32, height: 32)
-                .background(Tint.antigravity.opacity(installed ? 1 : 0.25), in: Circle())
-                .foregroundStyle(installed ? .white : Tint.antigravity)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Antigravity live activity").font(.system(size: 13, weight: .bold))
-                Text(message ?? (installed ? "Connected: steps, Allow / Deny and “done” show in the island"
-                                           : AntigravityDaemon.isAppInstalled ? "Adds hooks to ~/.gemini/config/hooks.json (backup kept)"
-                                                                               : "Install Antigravity first; running sessions & limits still sync"))
-                    .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .frame(width: 32, height: 32)
+                    .background(Tint.antigravity.opacity(installed ? 1 : 0.25), in: Circle())
+                    .foregroundStyle(installed ? .white : Tint.antigravity)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Antigravity live activity").font(.system(size: 13, weight: .bold))
+                    Text(message ?? (installed ? "Connected: shows live sessions, questions, and Open button"
+                                               : AntigravityDaemon.isAppInstalled ? "Adds hooks to ~/.gemini/config/hooks.json (backup kept)"
+                                                                                   : "Install Antigravity first; running sessions & limits still sync"))
+                        .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
+                }
+                Spacer()
+                Button(installed ? "Remove" : "Set Up") {
+                    do {
+                        if installed { try AntigravitySetup.uninstall() } else { try AntigravitySetup.install() }
+                        installed = AntigravitySetup.isInstalled; message = nil
+                    } catch { message = error.localizedDescription }
+                }
+                .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Tint.antigravity))
             }
-            Spacer()
-            Button(installed ? "Remove" : "Set Up") {
-                do {
-                    if installed { try AntigravitySetup.uninstall() } else { try AntigravitySetup.install() }
-                    installed = AntigravitySetup.isInstalled; message = nil
-                } catch { message = error.localizedDescription }
+            if installed {
+                Toggle("Also prompt for commands & file edits", isOn: $promptForTools)
+                    .toggleStyle(.switch).controlSize(.mini)
+                    .font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                    .padding(.leading, 42)
             }
-            .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Tint.antigravity))
         }
     }
 }
