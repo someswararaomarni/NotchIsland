@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.5</title>
+      <pubDate>Tue, 15 Dec 2026 07:16:13 +0000</pubDate>
+      <sparkle:version>202612151244</sparkle:version>
+      <sparkle:shortVersionString>1.4.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.5</h3><ul><li><b>Auto-mode friendly Antigravity:</b> minor commands and edits run quietly without nagging; only questions and prompts surface in the island with <b>Open in Antigravity</b>.</li><li><b>Agent-aware card footers:</b> live agent cards show the matching provider&apos;s quota instead of Claude&apos;s.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.5/NotchIsland-1.4.5.zip" type="application/octet-stream" sparkle:edSignature="vV1SeogjdHrt7a6NxsNLkXjBj0DTRdEJdb5mMa5RodenUUjF0XHA4ldcYyXB6vW+MDJaa+zhU37H77uuUiyOAQ==" length="6817352" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.4</title>
       <pubDate>Tue, 15 Dec 2026 07:02:53 +0000</pubDate>
       <sparkle:version>202612151231</sparkle:version>
