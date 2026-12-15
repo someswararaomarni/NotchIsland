@@ -5,7 +5,8 @@ struct AIPage: View {
     @ObservedObject var u = AIUsage.shared
     @ObservedObject var plan = PlanLimits.shared
     @ObservedObject var codex = CodexLimits.shared
-    @AppStorage("limitsShowCodex") private var showCodex = false
+    @ObservedObject var agy = AntigravityLimits.shared
+    @AppStorage("limitsProvider") private var limitsProvider = "claude"
     @ObservedObject var live = ActivityCenter.shared
     @ObservedObject var log = ApprovalLog.shared
     private let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
@@ -22,7 +23,7 @@ struct AIPage: View {
             TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
                 Canvas { g, size in Aurora.draw(&g, size, ctx.date.timeIntervalSinceReferenceDate,
                                                 energy: anyWaiting ? 1.4 : (anyWorking ? 1 : 0.35),
-                                                hasCodex: sessions.contains { $0.id.hasPrefix("codex") }) }
+                                                hasCodex: sessions.contains { $0.id.hasPrefix("codex") || $0.id.hasPrefix("agy-") }) }
             }
             .bleedIntoIsland()
 
@@ -58,7 +59,7 @@ struct AIPage: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Spacer()
                     Text("No agents running").font(.system(size: 15, weight: .semibold))
-                    Text("Start Claude Code or Codex and it shows up here, live.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    Text("Start Claude Code, Codex, or Antigravity and it shows up here, live.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
                     Spacer()
                 }
             } else {
@@ -85,22 +86,46 @@ struct AIPage: View {
 
     // MARK: Limits
 
+    private var providers: [String] {
+        var list = ["claude"]
+        if codex.available { list.append("codex") }
+        if agy.available { list.append("antigravity") }
+        return list
+    }
+
+    private var activeProvider: String {
+        if providers.contains(limitsProvider) { return limitsProvider }
+        return providers.first ?? "claude"
+    }
+
+    private func providerLabel(_ p: String) -> String {
+        switch p {
+        case "codex": return "Codex"
+        case "antigravity": return "AGY"
+        default: return "Claude"
+        }
+    }
+
     private var limitsCard: some View {
         HStack(spacing: 8) {
             limitsBody
-            // Claude ⇄ Codex, only when Codex has limits to show.
-            if codex.available {
-                Button { Haptics.tick(); withAnimation(Motion.content) { showCodex.toggle() } } label: {
+            if providers.count > 1 {
+                Button {
+                    Haptics.tick()
+                    let idx = providers.firstIndex(of: activeProvider) ?? 0
+                    let next = providers[(idx + 1) % providers.count]
+                    withAnimation(Motion.content) { limitsProvider = next }
+                } label: {
                     VStack(spacing: 3) {
                         Image(systemName: "arrow.left.arrow.right").font(.system(size: 8, weight: .bold))
-                        Text(showCodex ? "Codex" : "Claude").font(.system(size: 8.5, weight: .semibold))
+                        Text(providerLabel(activeProvider)).font(.system(size: 8.5, weight: .semibold))
                     }
                     .foregroundStyle(.white.opacity(0.75))
                     .frame(width: 34, height: 34)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
-                .help(showCodex ? "Showing Codex limits: click for Claude" : "Showing Claude limits: click for Codex")
+                .help("Showing \(providerLabel(activeProvider)) limits: click to switch")
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -110,7 +135,24 @@ struct AIPage: View {
 
     @ViewBuilder private var limitsBody: some View {
         HStack(spacing: 10) {
-            if showCodex, codex.available {
+            if activeProvider == "antigravity", agy.available {
+                if let p = agy.primary {
+                    limit(.init(percent: p.percent, resetsAt: p.resetsAt), p.label, Tint.antigravity)
+                }
+                if let s = agy.secondary {
+                    limit(.init(percent: s.percent, resetsAt: s.resetsAt), s.label, .white)
+                } else if agy.primary == nil {
+                    VStack(alignment: .leading, spacing: 1) {
+                        cap(agy.planName ?? "Antigravity")
+                        if let c = agy.promptCredits {
+                            Text("\(c) prompt credits").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                        }
+                    }
+                    Spacer(minLength: 0)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            } else if activeProvider == "codex", codex.available {
                 if let p = codex.primary { limit(.init(percent: p.percent, resetsAt: p.resetsAt), CodexLimits.name(p), .white) }
                 if let s = codex.secondary { limit(.init(percent: s.percent, resetsAt: s.resetsAt), CodexLimits.name(s), .white) }
                 if codex.secondary == nil { Spacer(minLength: 0) }
@@ -248,7 +290,8 @@ struct AIPage: View {
 private struct SessionRow: View {
     let a: LiveActivity
     private var isCodex: Bool { a.id.hasPrefix("codex") }
-    private var accent: Color { isCodex ? .white : Color(red: 0.85, green: 0.47, blue: 0.34) }
+    private var isAgy: Bool { a.id.hasPrefix("agy-") }
+    private var accent: Color { isAgy ? Tint.antigravity : (isCodex ? .white : Color(red: 0.85, green: 0.47, blue: 0.34)) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
@@ -299,7 +342,7 @@ private struct SessionRow: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .padding(.horizontal, 7).padding(.vertical, 1.5)
                     .background(Capsule().fill((a.needsInput ? Color.orange : accent).opacity(0.22)))
-                    .foregroundStyle(a.needsInput ? Color(red: 1, green: 0.77, blue: 0.42) : (isCodex ? .white : Color(red: 1, green: 0.69, blue: 0.54)))
+                    .foregroundStyle(a.needsInput ? Color(red: 1, green: 0.77, blue: 0.42) : (isAgy ? Color(red: 0.65, green: 0.80, blue: 1.0) : (isCodex ? .white : Color(red: 1, green: 0.69, blue: 0.54))))
                 if let s = a.started {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         Text(elapsed(s)).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.65)).monospacedDigit()
@@ -313,7 +356,7 @@ private struct SessionRow: View {
         .onTapGesture { open() }
     }
 
-    private var project: String { a.title.isEmpty ? (isCodex ? "Codex" : "Claude") : a.title }
+    private var project: String { a.title.isEmpty ? (isAgy ? "Antigravity" : (isCodex ? "Codex" : "Claude")) : a.title }
     private var hostName: String? {
         guard let b = a.appBundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b) else { return nil }
         return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")

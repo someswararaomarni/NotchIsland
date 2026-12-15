@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LocalServer.shared.start()
         SystemActivities.start()
         CodexWatcher.shared.start()
+        AntigravityWatcher.shared.start()
+        _ = AntigravityLimits.shared
         _ = Updater.shared   // daily background update checks
         _ = CalendarStore.shared
         _ = ClipboardHistory.shared

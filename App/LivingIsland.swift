@@ -886,8 +886,10 @@ struct ToolTile {
         case .ai:
             let u = AIUsage.shared.snap
             let waiting = ActivityCenter.shared.activities.contains { $0.kind == .agent && $0.needsInput }
+            let claudeSub = PlanLimits.shared.five.map { "5h \(Int($0.percent.rounded()))%" + (PlanLimits.shared.seven.map { " · 7d \(Int($0.percent.rounded()))%" } ?? "") }
+            let agySub = AntigravityLimits.shared.primary.map { "\($0.label) \(Int($0.percent.rounded()))% used" }
             return ToolTile(icon: "sparkle", color: Color(red: 0.85, green: 0.47, blue: 0.34), title: "AI agents",
-                            sub: waiting ? "Waiting for you" : PlanLimits.shared.five.map { "5h \(Int($0.percent.rounded()))%" + (PlanLimits.shared.seven.map { " · 7d \(Int($0.percent.rounded()))%" } ?? "") } ?? (u.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(u.windowTokens))" } ?? "Usage and sessions"))
+                            sub: waiting ? "Waiting for you" : claudeSub ?? agySub ?? (u.resetsAt.map { "Resets \($0.formatted(date: .omitted, time: .shortened)) · \(AIUsage.fmt(u.windowTokens))" } ?? "Usage and sessions"))
         case .system:
             let m = SystemMonitor.shared
             let b = m.battery

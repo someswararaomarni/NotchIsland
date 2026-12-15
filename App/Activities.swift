@@ -507,6 +507,17 @@ final class LocalServer {
             }
             return false
         }
+        if path == "/hook/antigravity-permission" {
+            let j = json
+            let id = AntigravityHookMapper.activityID(j)
+            DispatchQueue.main.async {
+                AntigravityHookMapper.handlePermission(j) { data in reply(data) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 540) {
+                ActivityCenter.shared.answer(id, .terminal)
+            }
+            return true
+        }
         if path == "/hook/claude-permission" {
             let j = json
             DispatchQueue.main.async {
@@ -523,6 +534,7 @@ final class LocalServer {
             switch path {
             case "/hook/claude": ClaudeHookMapper.handle(json)
             case "/hook/codex": CodexWatcher.shared.turnComplete(json)
+            case "/hook/antigravity": AntigravityHookMapper.handle(json)
             case "/activity": GenericActivityMapper.handle(json)
             case "/notify":
                 // {"app":"MyApp" or bundle id, "title":"…", "subtitle":"…", "body":"…"}

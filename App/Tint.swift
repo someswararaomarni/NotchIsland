@@ -7,6 +7,7 @@ final class Tint: ObservableObject {
     static let shared = Tint()
     static let fallback = Color(red: 0.04, green: 0.52, blue: 1.0)      // #0a84ff
     static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)       // #d97757
+    static let antigravity = Color(red: 0.35, green: 0.58, blue: 1.0)   // #5994ff
     static let update = Color(red: 0.19, green: 0.82, blue: 0.35)       // green
 
     @Published private(set) var color: Color = Tint.fallback
@@ -29,6 +30,7 @@ final class Tint: ObservableObject {
     private func compute() -> Color {
         if let a = ActivityCenter.shared.top, !a.finished {
             if a.kind == .agent, (a.id + a.title).localizedCaseInsensitiveContains("claude") { return Self.claude }
+            if a.kind == .agent, a.id.hasPrefix("agy-") { return Self.antigravity }
             return a.color
         }
         let m = MusicController.shared

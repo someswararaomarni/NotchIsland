@@ -126,7 +126,7 @@ struct ApprovalCard: View {
     private var noteField: some View {
         HStack(spacing: 6) {
             Image(systemName: "text.bubble.fill").font(.system(size: 11)).foregroundStyle(accent)
-            TextField(ap.kind == .plan ? "What should Claude change in the plan?" : "Tell Claude what to do instead…", text: $note)
+            TextField(ap.kind == .plan ? "What should \(activity.title) change in the plan?" : "Tell \(activity.title) what to do instead…", text: $note)
                 .textFieldStyle(.plain).font(Theme.md(.regular)).focused($focus)
                 .onSubmit { answer(.deny(note)) }
             Button { answer(.deny(note)) } label: {
@@ -166,7 +166,7 @@ struct ApprovalCard: View {
                         NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.activate()
                     } label: { Image(systemName: "terminal") }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink2)
-                    .help("Answer in the terminal instead")
+                    .help("Answer in \(activity.title) instead")
                 }
             }
             if !noting {

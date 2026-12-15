@@ -417,11 +417,12 @@ enum AppIcons {
         guard a.kind == .agent else { return icon(for: a.appBundleID) }
         if a.title.hasPrefix("Codex") { return icon(for: "com.openai.codex") ?? icon(for: a.appBundleID) }
         if a.title.hasPrefix("Claude") { return icon(for: "com.anthropic.claudefordesktop") ?? icon(for: a.appBundleID) }
+        if a.id.hasPrefix("agy-") || a.title.hasPrefix("Antigravity") { return icon(for: AntigravityDaemon.bundleID) ?? icon(for: a.appBundleID) }
         return icon(for: a.appBundleID)
     }
     /// The app the agent runs in (Terminal, iTerm, VS Code…), when it isn't the agent's own app.
     static func hostIcon(for a: LiveActivity) -> NSImage? {
-        guard a.kind == .agent, let b = a.appBundleID, !["com.openai.codex", "com.anthropic.claudefordesktop"].contains(b) else { return nil }
+        guard a.kind == .agent, let b = a.appBundleID, !["com.openai.codex", "com.anthropic.claudefordesktop", AntigravityDaemon.bundleID].contains(b) else { return nil }
         return icon(for: b)
     }
     private static var cache: [String: NSImage] = [:]
@@ -1372,6 +1373,7 @@ struct SettingsSidebarPage: View {
             HStack(spacing: 3) {
                 if ClaudeHookInstaller.isInstalled { Circle().fill(Tint.claude).frame(width: 6, height: 6).help("Claude connected") }
                 if CodexSetup.isInstalled { Circle().fill(Color(white: 0.85)).frame(width: 6, height: 6).help("Codex connected") }
+                if AntigravitySetup.isInstalled { Circle().fill(Tint.antigravity).frame(width: 6, height: 6).help("Antigravity connected") }
             }
         case .updates:
             Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -1392,6 +1394,8 @@ struct SettingsSidebarPage: View {
             ClaudeSetupRow(); PlanLimitsRow(); ApprovalLogRow()
             Divider().overlay(Theme.hairline)
             CodexSetupRow()
+            Divider().overlay(Theme.hairline)
+            AntigravitySetupRow()
             Divider().overlay(Theme.hairline)
             ReplyTestRow()
         case .updates: UpdatesRow(); TourRow()
