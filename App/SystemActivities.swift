@@ -50,21 +50,43 @@ final class DownloadWatcher {
             let speed = prev.map { $0.speed > 0 ? ($0.speed * 0.6 + instant * 0.4) : instant } ?? 0
             let started = prev?.started ?? now
             active[key] = (url, size, finalName, started, now, speed)
+            let total = Self.expectedTotal(of: url)
             var a = ActivityCenter.shared.activities.first { $0.id == "dl-" + key } ??
                 LiveActivity(id: "dl-" + key, kind: .download, title: finalName, icon: "arrow.down", color: Theme.accent)
+            a.title = Self.displayName(finalName)
             a.started = started
-            a.subtitle = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
-            a.detail = speed > 1024 ? ByteCountFormatter.string(fromByteCount: Int64(speed), countStyle: .file) + "/s" : nil
+            let fmt = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+            if let total, total > 0 {
+                a.progress = min(1, Double(size) / Double(total))
+                a.subtitle = "\(fmt(size)) of \(fmt(total))"
+            } else {
+                a.progress = nil
+                a.subtitle = fmt(size)
+            }
+            if speed > 1024 {
+                var d = fmt(Int64(speed)) + "/s"
+                if let total, total > size {
+                    let secs = Int(Double(total - size) / speed)
+                    d += secs >= 60 ? " · \(secs / 60)m \(secs % 60)s left" : " · \(secs)s left"
+                }
+                a.detail = d
+            } else {
+                a.detail = nil
+            }
             a.appBundleID = nil
             ActivityCenter.shared.upsert(a)
         }
         // Partial file gone → finished (or cancelled).
         for (key, info) in active where !seen.contains(key) {
             active.removeValue(forKey: key)
-            let done = folder.appendingPathComponent(info.finalName)
+            var done = folder.appendingPathComponent(info.finalName)
+            if !FileManager.default.fileExists(atPath: done.path) {
+                // Chrome's "Unconfirmed 1234.crdownload" is renamed to the real name at the end: take the newest new file.
+                done = Self.newestFile(in: folder, since: info.started.addingTimeInterval(-2)) ?? done
+            }
             if FileManager.default.fileExists(atPath: done.path) {
-                var a = LiveActivity(id: "dl-" + key, kind: .download, title: info.finalName,
-                                     subtitle: ByteCountFormatter.string(fromByteCount: max(info.size, Self.size(of: done)), countStyle: .file),
+                var a = LiveActivity(id: "dl-" + key, kind: .download, title: done.lastPathComponent,
+                                     subtitle: ByteCountFormatter.string(fromByteCount: Self.size(of: done), countStyle: .file),
                                      icon: "checkmark", color: Theme.green)
                 a.started = info.started
                 a.finished = true
@@ -75,6 +97,30 @@ final class DownloadWatcher {
                 ActivityCenter.shared.remove("dl-" + key)
             }
         }
+    }
+
+    /// Safari keeps the total size in the .download bundle's Info.plist; Chrome/Firefox don't record it.
+    private static func expectedTotal(of url: URL) -> Int64? {
+        let plist = url.appendingPathComponent("Info.plist")
+        guard let d = NSDictionary(contentsOf: plist) as? [String: Any] else { return nil }
+        return (d["DownloadEntryProgressTotalToLoad"] as? NSNumber)?.int64Value
+    }
+
+    /// "Unconfirmed 123456" is Chrome's placeholder until it knows the name.
+    private static func displayName(_ name: String) -> String {
+        name.hasPrefix("Unconfirmed ") ? "Downloading…" : name
+    }
+
+    private static func newestFile(in folder: URL, since: Date) -> URL? {
+        let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey, .contentModificationDateKey])) ?? []
+        return items
+            .filter { !partial.contains($0.pathExtension.lowercased()) && !$0.lastPathComponent.hasPrefix(".") }
+            .compactMap { u -> (URL, Date)? in
+                let v = try? u.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+                let d = max(v?.creationDate ?? .distantPast, v?.contentModificationDate ?? .distantPast)
+                return d >= since ? (u, d) : nil
+            }
+            .max { $0.1 < $1.1 }?.0
     }
 
     private static func size(of url: URL) -> Int64 {

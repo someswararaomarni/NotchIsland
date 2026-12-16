@@ -709,7 +709,7 @@ struct DownloadCard: View {
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
             ZStack {
-                ProgressRing(progress: activity.finished ? 1 : nil, color: accent, size: 78, line: 5) {
+                ProgressRing(progress: activity.finished ? 1 : activity.progress, color: accent, size: 78, line: 5) {
                     Image(nsImage: fileIcon).resizable().interpolation(.high)
                         .frame(width: 40, height: 40)
                 }
@@ -755,9 +755,15 @@ struct DownloadCard: View {
                 .foregroundStyle(Theme.ink2)
 
                 if !activity.finished {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(accent)
+                    if let p = activity.progress {
+                        ProgressView(value: p)
+                            .progressViewStyle(.linear)
+                            .tint(accent)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                            .tint(accent)
+                    }
                 } else {
                     Text("Saved in ~/Downloads")
                         .font(.system(size: 11)).foregroundStyle(Theme.ink3)
@@ -775,6 +781,13 @@ struct DownloadCard: View {
                         .buttonStyle(SecondaryButtonStyle())
                         Button { QuickLook.shared.show(file) } label: {
                             Label("Preview", systemImage: "eye")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        Button {
+                            VaultStore.shared.addLive([file])
+                            Haptics.tick()
+                        } label: {
+                            Label("Add to Vault", systemImage: "tray.and.arrow.down")
                         }
                         .buttonStyle(SecondaryButtonStyle())
                     } else {
@@ -1390,12 +1403,31 @@ struct VaultTab: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text("\(vault.files.count) files").font(.system(size: 13, weight: .bold))
                         Text("· clears in \(Self.format(vault.remaining))")
                             .font(.system(size: 12)).foregroundStyle(Theme.orange)
                         Spacer()
-                        Button("Clear now") { vault.clear() }.buttonStyle(PillButtonStyle(fg: Theme.red))
+                        if vault.files.count > 1 {
+                            if selecting {
+                                Button(allSelected ? "Deselect all" : "Select all") {
+                                    selected = allSelected ? [] : Set(vault.files)
+                                }
+                                .buttonStyle(SecondaryButtonStyle())
+                                if !selected.isEmpty {
+                                    Button { deleteSelected() } label: { Label("Delete \(selected.count)", systemImage: "trash") }
+                                        .buttonStyle(PillButtonStyle(fill: Theme.red.opacity(0.85), fg: .white, height: 26))
+                                }
+                                Button("Done") { selecting = false; selected = [] }
+                                    .buttonStyle(SecondaryButtonStyle())
+                            } else {
+                                Button { selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
+                                    .buttonStyle(SecondaryButtonStyle())
+                            }
+                        }
+                        if !selecting {
+                            Button("Clear now") { vault.clear() }.buttonStyle(PillButtonStyle(fg: Theme.red))
+                        }
                     }
                     if vault.files.isEmpty {
                         Text("Drop files here")
@@ -1404,9 +1436,14 @@ struct VaultTab: View {
                             .background(RoundedRectangle(cornerRadius: 14)
                                 .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6])).foregroundStyle(.white.opacity(0.25)))
                     } else {
+                        if selecting {
+                            Text(selected.isEmpty ? "Tap files to select them" : "Drag any selected file to move all \(selected.count) at once")
+                                .font(.system(size: 10.5)).foregroundStyle(Theme.ink3)
+                        }
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
                                 ForEach(vault.files, id: \.self) { url in
+                                    let isOn = selected.contains(url)
                                     VStack(spacing: 6) {
                                         Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                                             .resizable().frame(width: 48, height: 48)
@@ -1415,18 +1452,32 @@ struct VaultTab: View {
                                     }
                                     .frame(width: 96, height: 104)
                                     .glass(12)
-                                    .overlay(alignment: .topTrailing) {
-                                        Button { vault.remove(url) } label: { Image(systemName: "xmark") }
-                                            .buttonStyle(IconCircleStyle(size: 20)).padding(4)
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(isOn ? Theme.accent : .clear, lineWidth: 2))
+                                    .overlay {
+                                        // AppKit drag source: drags every selected file at once (SwiftUI's onDrag carries only one).
+                                        FileDragSource(urls: { dragURLs(for: url) }, onTap: { tap(url) })
                                     }
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { QuickLook.shared.show(url, in: vault.files) }
+                                    .overlay(alignment: .topTrailing) {
+                                        if selecting {
+                                            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .foregroundStyle(isOn ? Theme.accent : Theme.ink2)
+                                                .padding(6).allowsHitTesting(false)
+                                        } else {
+                                            Button { vault.remove(url) } label: { Image(systemName: "xmark") }
+                                                .buttonStyle(IconCircleStyle(size: 20)).padding(4)
+                                        }
+                                    }
                                     .onHover { h in QuickLook.shared.hovered = h ? url : (QuickLook.shared.hovered == url ? nil : QuickLook.shared.hovered) }
-                                    .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                                 }
                             }
                         }
                     }
+                }
+                .onChange(of: vault.files) { _, files in
+                    selected = selected.intersection(files)
+                    if files.count < 2 { selecting = false; selected = [] }
                 }
             }
         }
@@ -1444,6 +1495,71 @@ struct VaultTab: View {
     static func format(_ t: TimeInterval) -> String {
         let m = Int(t) / 60
         return "\(m / 60)h \(m % 60)m"
+    }
+
+    @State private var selecting = false
+    @State private var selected: Set<URL> = []
+    private var allSelected: Bool { !vault.files.isEmpty && selected.count == vault.files.count }
+
+    private func tap(_ url: URL) {
+        if selecting {
+            if selected.contains(url) { selected.remove(url) } else { selected.insert(url) }
+            Haptics.tick()
+        } else {
+            QuickLook.shared.show(url, in: vault.files)
+        }
+    }
+
+    /// Dragging a selected file carries the whole selection; otherwise just that file.
+    private func dragURLs(for url: URL) -> [URL] {
+        if selecting, selected.contains(url) { return vault.files.filter { selected.contains($0) } }
+        return [url]
+    }
+
+    private func deleteSelected() {
+        for u in selected { vault.remove(u) }
+        selected = []
+        Feedback.play(.tap)
+    }
+}
+
+/// Transparent AppKit view that starts a multi-file drag (Finder, Mail, browsers…) and reports plain clicks.
+struct FileDragSource: NSViewRepresentable {
+    var urls: () -> [URL]
+    var onTap: () -> Void
+
+    func makeNSView(context: Context) -> DragView { let v = DragView(); v.urls = urls; v.onTap = onTap; return v }
+    func updateNSView(_ v: DragView, context: Context) { v.urls = urls; v.onTap = onTap }
+
+    final class DragView: NSView, NSDraggingSource {
+        var urls: () -> [URL] = { [] }
+        var onTap: () -> Void = {}
+        private var downAt: NSPoint?
+        private var dragging = false
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with e: NSEvent) { downAt = e.locationInWindow; dragging = false }
+        override func mouseDragged(with e: NSEvent) {
+            guard let d = downAt, !dragging, hypot(e.locationInWindow.x - d.x, e.locationInWindow.y - d.y) > 4 else { return }
+            dragging = true
+            let list = urls()
+            guard !list.isEmpty else { return }
+            let items: [NSDraggingItem] = list.enumerated().map { i, u in
+                let item = NSDraggingItem(pasteboardWriter: u as NSURL)
+                let icon = NSWorkspace.shared.icon(forFile: u.path)
+                let off = CGFloat(min(i, 4)) * 6
+                item.setDraggingFrame(NSRect(x: bounds.midX - 24 + off, y: bounds.midY - 24 - off, width: 48, height: 48), contents: icon)
+                return item
+            }
+            beginDraggingSession(with: items, event: e, source: self)
+        }
+        override func mouseUp(with e: NSEvent) {
+            if !dragging, downAt != nil { onTap() }
+            downAt = nil; dragging = false
+        }
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            context == .outsideApplication ? .copy : []
+        }
     }
 }
 
