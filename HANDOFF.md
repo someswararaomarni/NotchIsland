@@ -1,7 +1,7 @@
 # NotchIsland: handoff
 
 This is for an AI coding agent (or a person) taking this repo over cold. Read it first, then README.md and BACKLOG.md.
-Everything here comes from the repo as of commit `d799419` on `main` (10 Dec 2026). Where something couldn't be confirmed from the code alone, it says so.
+Everything here comes from the repo as of commit `7027131` (`v1.4.6`) on `main` (16 Dec 2026). Where something couldn't be confirmed from the code alone, it says so.
 
 ---
 
@@ -12,7 +12,7 @@ NotchIsland is a "Dynamic Island" for the Mac notch. It is a menu-bar-less, Dock
 What it shows and does (see README.md for the user-facing list):
 
 - **Now playing** for any media source macOS knows about, with artwork, drag-to-seek, ±10 s, Skip ad / Skip intro for browser players, synced lyrics.
-- **Live activities**: Claude Code (with Allow / Deny approvals answered from the island), Codex CLI and Codex in the ChatGPT app, downloads, screen recording, focus timer, calls, charging, AirPods, meeting countdowns, and anything posted to its local HTTP API.
+- **Live activities**: Claude Code (with Allow / Deny approvals answered from the island), Codex CLI and Codex in the ChatGPT app, **Antigravity** (live sessions, model quotas, interactive questions, Auto-mode friendly hooks), downloads (with live speed & Quick Look), screen recording, focus timer, calls, charging, AirPods, meeting countdowns, and anything posted to its local HTTP API.
 - **Notifications** from every app (reads macOS Notification Center's database), grouped by app and chat.
 - **Calendar and reminders** (EventKit), type an event in plain words, Join buttons.
 - **Capture**: screenshots, a small editor, screen recording up to 4K.
@@ -105,9 +105,10 @@ BACKLOG.md      known issues and ideas (last updated 8 Dec, after 1.4.1)
 | `LivingIsland.swift` (1.6k lines) | The current open-island UI: `Route` (`.now`, `.hub`, `.detail(Page)`), `LivingLayout` (open size per route; the shape morphs between sizes), Hub, top bar, `AgentCard` |
 | `IslandView.swift` (2.2k lines) | Design tokens (`Theme`, `Motion`, button styles), `IslandView`/`CompactView` (closed island), the `Page` enum (every tool, icon, name), and most tool pages: Music, Screenshots, Vault, Controls, Settings sidebar, Notifications, chat bubbles |
 | `Activities.swift` | Live-activity model (`LiveActivity`, `Approval`, `ActivityCenter`), `ClaudeHookMapper`, `GenericActivityMapper`, **`LocalServer`** (HTTP on 127.0.0.1:7777), `ClaudeHookInstaller` (edits `~/.claude/settings.json`) |
-| `AIAgents.swift`, `AgentsScene.swift` | Approval card UI, `AIUsage` (reads local Claude/Codex logs), AI page ("Aurora" design) |
+| `AIAgents.swift`, `AgentsScene.swift` | Approval card UI (including interactive `.question` options), `AIUsage` (scans local Claude, Codex, and Antigravity logs), AI page ("Aurora" design switching Limits, Usage, and Top projects/sessions per provider) |
 | `PlanLimits.swift` | Claude plan 5-hour/7-day limits (opt-in; Keychain + Anthropic usage endpoint), approval log, WhatsApp reply test mode row |
 | `Codex.swift`, `CodexApp.swift`, `CodexLimits.swift` | Codex CLI session-log watcher + `notify` setup, Codex in the ChatGPT app (reads `~/.codex/sqlite/codex.db` read-only), Codex rate limits |
+| `Antigravity.swift` | `AntigravityDaemon` (`~/.gemini/antigravity/daemon/*.json`), `AntigravityLimits` (`GetUserStatus`), `AntigravityWatcher` (`ListConversations`), `AntigravityHookMapper` (`/hook/antigravity` & `/hook/antigravity-permission`), `AntigravitySetup` (`~/.gemini/config/hooks.json`) |
 | `Notifications.swift` | `NotificationStore` (reads `~/Library/Group Containers/group.com.apple.usernoted/db2/db` with SQLite, needs Full Disk Access), `ReplyService` (Messages/WhatsApp replies), `AXFind` (Accessibility helpers) |
 | `NowPlaying.swift` + `Bridge/NowPlayingBridge.m` | System-wide Now Playing through MediaRemote. macOS only lets Apple-signed processes use MediaRemote, so the dylib is loaded **inside `/usr/bin/perl`** and talks JSON lines over stdout/argv |
 | `Services.swift` | `ScreenshotStore`, `VaultStore`, `KeepAwake`, `MusicSource`, `MusicController` |
@@ -130,23 +131,26 @@ BACKLOG.md      known issues and ideas (last updated 8 Dec, after 1.4.1)
 - **Live activities**: every source pushes into `ActivityCenter.shared`:
   - Claude Code hooks → `POST /hook/claude` and the held `POST /hook/claude-permission` (the HTTP reply is Claude's Allow/Deny decision; if the client hangs up, the card closes as "answered elsewhere").
   - Codex CLI → session logs in `~/.codex/sessions`, plus Claude-style hooks in `~/.codex/hooks.json` that post to `/hook/claude?agent=codex` and `/hook/claude-permission?agent=codex`. A `notify` line for `config.toml` that posts to `/hook/codex` is still in Codex.swift.
+  - Antigravity → `AntigravityWatcher` polls `ConversationService/ListConversations` via `~/.gemini/antigravity/daemon/*.json`; `AntigravityLimits` polls `LanguageServerService/GetUserStatus`; hooks in `~/.gemini/config/hooks.json` post to `/hook/antigravity` and `/hook/antigravity-permission` (Auto-mode friendly by default: minor commands/edits pass through immediately with `{"decision":"allow"}`, while `ask_question` prompts surface with clickable options and **Open in Antigravity**).
   - Your own scripts → `POST /activity`, `POST /notify` (fields in README).
-  - System sources (downloads, power, AirPods, calls, pomodoro, updates).
-  - When an activity needs input, the island pops open on its card for 6 s (not over full-screen apps).
-- **Local HTTP server**: `NWListener` on port 7777, loopback only, `acceptLocalOnly`. Hand-written HTTP parsing in `LocalServer.parse`.
+  - System sources (downloads via `DownloadCard`, low battery/power via `PowerCard`, AirPods, calls, pomodoro, updates).
+  - When an activity needs input, the island pops open on its card for 6 s (cancellable timer; stays open while any activity has `needsInput`, not over full-screen apps).
+- **Local HTTP server**: `NWListener` on port 7777, loopback only, `acceptLocalOnly`, running on `.userInteractive` QoS for instant hook popups. Hand-written HTTP parsing in `LocalServer.parse`.
 - **Network calls the app makes** (everything else is local): `api.open-meteo.com` and its geocoding API (weather), `lrclib.net` (lyrics), `api.anthropic.com/api/oauth/usage` (opt-in plan limits), GitHub raw (appcast).
-- **Files it writes**: `~/Library/Application Support/NotchIsland/Vault` and `vault-created`, `~/.claude/settings.json` (only on Set Up, backup `*.notchisland-backup`), `~/.codex/hooks.json` (only on Codex Set Up, backup kept).
+- **Files it writes**: `~/Library/Application Support/NotchIsland/Vault` and `vault-created`, `~/.claude/settings.json` (only on Set Up, backup `*.notchisland-backup`), `~/.codex/hooks.json` (only on Codex Set Up, backup kept), `~/.gemini/config/hooks.json` (only on Antigravity Set Up, `"notchisland"` key, backup kept).
 - **README is out of date on Codex Set Up**: it says Set Up adds a `notify` line to `~/.codex/config.toml`, but `CodexSetup.install()` now writes `~/.codex/hooks.json` and says it doesn't touch config.toml (commit 55f3e63). Codex approvals can now be answered from the island too ("no Always allow" for Codex).
 
 ## 7. Current state
 
-- **Latest release: 1.4.3** (tag `v1.4.3`, 9 Dec 2026). Tags exist for 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.3.1, 1.3.2, 1.4.0, 1.4.1, 1.4.2, 1.4.3.
-- **Unreleased on `main`** (after the 1.4.3 cask commit):
-  - `413dd20` Notifications: Open and Clear centred on the row
-  - `773b2e1` System: Memory view lists the real top memory users, background processes included
-  - `d799419` System: app CPU as a share of the whole Mac; RAM vs total memory shown honestly
-- History: 188 commits from 5 to 10 Dec 2026, most on 8–9 Dec. Work in the last days was mostly UI redesigns (Hub cards, Agent card, Settings sidebar, System/Updates/AI scenes, notifications list).
-- There is no indication in the repo that `main` doesn't build, but it was **not built or run** while writing this doc (no Mac available). Build it first and treat any error as the first task.
+- **Latest release: 1.4.6** (tag `v1.4.6`, 15 Dec 2026, commit `7027131`). Tags exist for 1.0.0 through 1.4.6.
+- **Tested & verified on macOS 27.3** (`26C62`, Xcode `27.2` / `27B52`):
+  - `xcodebuild` Debug & universal Release builds (`INSTALL=1 scripts/build.sh`) and `scripts/release.sh 1.4.6` succeeded.
+  - Note for AI agents: `xcodebuild`, `git commit`/`push`, and `localhost` `curl` checks require `BypassSandbox: true` in Antigravity's terminal sandbox (sandbox blocks `/var/folders/.../clang/ModuleCache`, `.git/index.lock`, and loopback ports).
+  - `NowPlayingBridge` (`libNowPlayingBridge.dylib` via `/usr/bin/perl`), `LocalServer`, Antigravity daemon discovery, and Notification Center DB path all verified on macOS 27.3.
+- **Switching Antigravity accounts (same macOS user)**:
+  - Everything in this repo (`/Users/somesh/Desktop/Projects/NotchIsland`), git remote (`origin` → `someswararaomarni/NotchIsland`), `gh` CLI auth, Xcode signing identity (`Apple Development: someswararaomarni@gmail.com (2AT96B4DT8)`), and the Sparkle EdDSA private key in the macOS login keychain are **unaffected** by logging out of one Antigravity Google account and logging into another.
+  - `AntigravityWatcher`, `AntigravityLimits`, and `~/.gemini/config/hooks.json` are local and account-agnostic — they automatically pick up the newly logged-in Antigravity account's sessions and quotas.
+  - Do **not** alter `SUPublicEDKey`, `SUFeedURL`, or `PRODUCT_BUNDLE_IDENTIFIER` (`app.notchisland.NotchIsland`) in `project.yml`.
 
 ### Known issues and half-done work (from BACKLOG.md and the code)
 
@@ -182,17 +186,15 @@ Decided against: sound output switcher, light appearance, window management, mou
 
 ## 9. Suggested next steps
 
-1. Build `main` with `scripts/bootstrap.sh` + Xcode and fix anything that doesn't compile.
-2. Ship the three unreleased System/Notifications commits as **1.4.4** (bump `MARKETING_VERSION`, add a `whatsNew` entry, then the owner runs `scripts/release.sh 1.4.4` on his Mac, since it needs his Sparkle key and `gh` login).
-3. Update BACKLOG.md (it predates 1.4.2/1.4.3; Codex limits status in particular) and the README's Codex Set Up section.
-4. Confirm the unverified items: plan-limit endpoint and Keychain item, Claude approvals answered in the terminal, WhatsApp/Messages replies.
-5. Finish Amazon Music web seeking.
-6. Wire in Scrolling capture if the owner still wants it (it was put on hold on purpose).
-7. Consider a small test target for pure logic (`ClaudeHookMapper`, `LocalServer.parse`, `ClaudeHookInstaller` JSON merge), since there are no tests today.
+1. Update `BACKLOG.md` (it predates 1.4.2–1.4.6; Codex limits & Antigravity integration are now shipped) and `README.md` (Codex `hooks.json` + Antigravity integration).
+2. Confirm the remaining unverified items: Claude plan-limit endpoint and Keychain item, Claude approvals answered in the terminal, WhatsApp/Messages replies.
+3. Finish Amazon Music web seeking.
+4. Wire in Scrolling capture if the owner still wants it (it was put on hold on purpose).
+5. Consider a small test target for pure logic (`ClaudeHookMapper`, `AntigravityHookMapper`, `LocalServer.parse`, `ClaudeHookInstaller` JSON merge), since there are no tests today.
 
 ## 10. Things to be careful with
 
-- `ClaudeHookInstaller` and `CodexSetup` rewrite the user's `~/.claude/settings.json` and `~/.codex/hooks.json`. Keep the backup step and the "keep everything already there" merge.
+- `ClaudeHookInstaller`, `CodexSetup`, and `AntigravitySetup` rewrite `~/.claude/settings.json`, `~/.codex/hooks.json`, and `~/.gemini/config/hooks.json`. Keep the backup step and the "keep everything already there" merge.
 - The local server must stay loopback-only.
 - Don't change `SUPublicEDKey`, `SUFeedURL` or the bundle id; installed copies depend on them.
 - Releasing, tagging and pushing to `main` publish to real users (Sparkle feed and Homebrew cask). Check with the owner before doing either.
