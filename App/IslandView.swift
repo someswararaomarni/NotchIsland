@@ -1576,39 +1576,166 @@ struct ControlsTab: View {
     @ObservedObject var updater = Updater.shared
     @ObservedObject private var tint = Tint.shared
     @ObservedObject private var nav = ControlsNav.shared
+    @State private var loginOn = SMAppService.mainApp.status == .enabled
     private var settings: Bool { nav.settings }
 
     var body: some View {
         Group { if settings { settingsPage } else { controls } }
             .onDisappear { nav.settings = false }
+            .onAppear { loginOn = SMAppService.mainApp.status == .enabled }
     }
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(d.screens) { scr in
-                GlassSlider(value: Binding(get: { d.brightness[scr.id] ?? 0.5 }, set: { d.setBrightness($0, for: scr.id) }),
-                            title: scr.name, detail: scr.builtIn ? nil : d.mode(for: scr))
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: d.screens.count > 1 ? 5 : 4), spacing: 8) {
-                ToggleTile(icon: "cup.and.saucer.fill", title: "Keep awake",
-                           sub: awake.isOn ? (awake.selectedMinutes.map { $0 <= 0 ? "Until off" : ($0 >= 60 ? "\($0 / 60) h" : "\($0) min") } ?? "On") : "Off",
-                           on: awake.isOn) { awake.isOn ? awake.disable() : awake.enable(minutes: nil) }
-                    .contextMenu {
-                        ForEach([("30 minutes", 30), ("1 hour", 60), ("2 hours", 120)], id: \.0) { o in
-                            Button(o.0) { awake.enable(minutes: o.1) }
+            // Top Bento Row: Displays (left) + Keep Awake with inline durations (right)
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("DISPLAYS")
+                            .font(.system(size: 9, weight: .semibold)).tracking(1.1)
+                            .foregroundStyle(Theme.ink3)
+                        Spacer()
+                        if d.screens.count > 1 {
+                            Button { Haptics.tick(); d.setMirrored(!d.mirrored) } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: d.mirrored ? "rectangle.on.rectangle" : "rectangle.split.2x1")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text(d.mirrored ? "Mirroring" : "Extended · \(d.screens.count)")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Capsule().fill(d.mirrored ? tint.color : Color.white.opacity(0.09)))
+                                .foregroundStyle(d.mirrored ? tint.onAccent : Theme.ink)
+                            }
+                            .buttonStyle(PressableStyle())
                         }
-                        Button("Until turned off") { awake.enable(minutes: nil) }
                     }
-                ToggleTile(icon: "moon.fill", title: "Night Shift", sub: d.nightShift ? "On" : "Off", on: d.nightShift) { d.setNightShift(!d.nightShift) }
-                ToggleTile(icon: "circle.lefthalf.filled", title: "Dark mode", sub: d.darkMode ? "On" : "Off", on: d.darkMode) { d.setDarkMode(!d.darkMode) }
-                if d.screens.count > 1 {
-                    ToggleTile(icon: d.mirrored ? "rectangle.on.rectangle" : "rectangle.split.2x1", title: d.mirrored ? "Mirror" : "Extend",
-                               sub: "\(d.screens.count) displays", on: d.mirrored) { d.setMirrored(!d.mirrored) }
+                    ForEach(d.screens) { scr in
+                        GlassSlider(value: Binding(get: { d.brightness[scr.id] ?? 0.5 }, set: { d.setBrightness($0, for: scr.id) }),
+                                    title: scr.name, detail: scr.builtIn ? nil : d.mode(for: scr))
+                    }
                 }
-                ToggleTile(icon: "gearshape.fill", title: "Settings", sub: updater.available != nil ? "Update ready" : "App options",
-                           on: updater.available != nil) { withAnimation(Motion.morph) { nav.settings = true } }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(GlassTile(tint: nil, radius: 14))
+
+                // Keep Awake Bento Card
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(awake.isOn ? Theme.orange : Color.white.opacity(0.09)))
+                            .foregroundStyle(awake.isOn ? .black : Theme.ink2)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Keep Awake").font(.system(size: 12.5, weight: .bold)).lineLimit(1)
+                            Text(awakeSubtitle).font(.system(size: 10.5)).foregroundStyle(Theme.ink2).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Button {
+                            Haptics.tick()
+                            awake.isOn ? awake.disable() : awake.enable(minutes: nil)
+                        } label: {
+                            Text(awake.isOn ? "On" : "Off")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .padding(.horizontal, 9).frame(height: 22)
+                                .background(Capsule().fill(awake.isOn ? Theme.orange : Color.white.opacity(0.10)))
+                                .foregroundStyle(awake.isOn ? .black : Theme.ink)
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                    HStack(spacing: 5) {
+                        ForEach([("30m", 30 as Int?), ("1h", 60), ("2h", 120), ("∞", nil)], id: \.0) { label, mins in
+                            let active = awake.isOn && awake.selectedMinutes == mins
+                            Button {
+                                Haptics.tick()
+                                awake.enable(minutes: mins)
+                            } label: {
+                                Text(label)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .frame(maxWidth: .infinity).frame(height: 26)
+                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(active ? Color.white : Color.white.opacity(0.07)))
+                                    .foregroundStyle(active ? .black : Theme.ink2)
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(width: 248, alignment: .topLeading)
+                .background(GlassTile(tint: awake.isOn ? Theme.orange : nil, radius: 14))
+            }
+
+            // Bottom Quick Toggles + Settings Pill
+            HStack(spacing: 8) {
+                bentoToggle(icon: "moon.fill", title: "Night Shift", sub: d.nightShift ? "Warm" : "Off",
+                            on: d.nightShift, accent: Theme.orange) { d.setNightShift(!d.nightShift) }
+                bentoToggle(icon: "circle.lefthalf.filled", title: "Dark Mode", sub: d.darkMode ? "On" : "Light",
+                            on: d.darkMode, accent: .white) { d.setDarkMode(!d.darkMode) }
+                bentoToggle(icon: "arrow.up.right.circle.fill", title: "At Login", sub: loginOn ? "Auto-start" : "Manual",
+                            on: loginOn, accent: Theme.green) { toggleLogin() }
+                Button {
+                    Haptics.tick()
+                    withAnimation(Motion.morph) { nav.settings = true }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(updater.available != nil ? Theme.green : tint.color))
+                            .foregroundStyle(.white)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Settings").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.ink)
+                            Text(updater.available != nil ? "Update ready" : "v\(updater.version)")
+                                .font(.system(size: 10.5)).foregroundStyle(updater.available != nil ? Theme.green : Theme.ink2)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink3)
+                    }
+                    .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 46)
+                    .background(GlassTile(tint: updater.available != nil ? Theme.green : tint.color, radius: 12))
+                }
+                .buttonStyle(PressableStyle())
             }
         }
+    }
+
+    private var awakeSubtitle: String {
+        guard awake.isOn else { return "Mac sleeps normally" }
+        guard let m = awake.selectedMinutes else { return "Until turned off" }
+        return m >= 60 ? "Active · \(m / 60)h" : "Active · \(m)m"
+    }
+
+    private func toggleLogin() {
+        let next = !loginOn
+        do {
+            if next { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            loginOn = next
+        } catch {
+            loginOn = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private func bentoToggle(icon: String, title: String, sub: String, on: Bool, accent: Color, action: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); action() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(on ? accent : Color.white.opacity(0.09)))
+                    .foregroundStyle(on ? (accent.isLight ? .black : .white) : Theme.ink2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(sub).font(.system(size: 10.5)).foregroundStyle(Theme.ink2).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(maxWidth: .infinity).frame(height: 46)
+            .background(GlassTile(tint: on ? accent : nil, radius: 12))
+        }
+        .buttonStyle(PressableStyle())
     }
 
     private var settingsPage: some View {
@@ -1616,11 +1743,11 @@ struct ControlsTab: View {
     }
 }
 
-/// Settings, design S1: a sidebar of sections with coloured icons; the right side shows one section.
+/// Settings, Bento Deck: full-width top pill bar + spacious content area (3-card AI grid, no cramped sidebar).
 struct SettingsSidebarPage: View {
     var back: () -> Void
     enum Section: String, CaseIterable, Identifiable {
-        case appearance = "Appearance", companion = "Companion", music = "Music", feedback = "Feedback", ai = "AI agents", updates = "Updates"
+        case appearance = "Appearance", companion = "Companion", music = "Music", feedback = "Feedback", ai = "AI", updates = "Updates"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -1638,113 +1765,192 @@ struct SettingsSidebarPage: View {
             case .companion: return Color(red: 1.0, green: 0.62, blue: 0.04)
             case .music: return Color(red: 1.0, green: 0.22, blue: 0.37)
             case .feedback: return Color(red: 0.19, green: 0.82, blue: 0.35)
-            case .ai: return Tint.claude
+            case .ai: return Tint.antigravity
             case .updates: return Color(red: 0.04, green: 0.52, blue: 1.0)
             }
         }
     }
     @AppStorage("settingsSection") private var selectedRaw = Section.appearance.rawValue
-    @State private var hover: Section?
-    private var selected: Section { Section(rawValue: selectedRaw) ?? .appearance }
+    @AppStorage("agyPromptForTools") private var agyPromptForTools = false
+    @State private var claudeInstalled = ClaudeHookInstaller.isInstalled
+    @State private var codexInstalled = CodexSetup.isInstalled
+    @State private var agyInstalled = AntigravitySetup.isInstalled
+    @State private var aiError: String?
+    private var selected: Section {
+        if selectedRaw == "AI agents" { return .ai }
+        return Section(rawValue: selectedRaw) ?? .appearance
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Button(action: back) { Label("Controls", systemImage: "chevron.left") }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .padding(.bottom, 6)
-                ForEach(Section.allCases) { sec in sidebarRow(sec) }
-                Spacer(minLength: 4)
-                Button { NSApp.terminate(nil) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "power").frame(width: 20)
-                        Text("Quit NotchIsland")
-                    }
-                    .font(Theme.sm()).foregroundStyle(Theme.ink3)
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 10) {
+            // Top Pill Bar
+            HStack(spacing: 6) {
+                Button(action: back) {
+                    Label("Controls", systemImage: "chevron.left")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SecondaryButtonStyle())
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(Section.allCases) { sec in
+                            let on = sec == selected
+                            Button {
+                                Haptics.tick()
+                                withAnimation(.easeInOut(duration: 0.15)) { selectedRaw = sec.rawValue }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Circle().fill(sec.color).frame(width: 6, height: 6)
+                                    Text(sec.rawValue).font(.system(size: 11.5, weight: on ? .bold : .medium))
+                                }
+                                .padding(.horizontal, 10).frame(height: 26)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(on ? Color.white : Color.white.opacity(0.06)))
+                                .foregroundStyle(on ? .black : Theme.ink2)
+                            }
+                            .buttonStyle(PressableStyle())
+                        }
+                    }
+                }
+
+                Button { NSApp.terminate(nil) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "power").font(.system(size: 10, weight: .bold))
+                        Text("Quit").font(.system(size: 11, weight: .semibold))
+                    }
+                    .padding(.horizontal, 9).frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.red.opacity(0.16)))
+                    .foregroundStyle(Color(red: 1, green: 0.45, blue: 0.42))
+                }
+                .buttonStyle(PressableStyle())
                 .help("Quit NotchIsland (⌘Q while the island is open)")
             }
-            .frame(width: 168)
 
+            // Full-width Content Card
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(selected.rawValue).font(Theme.md(.semibold))
-                        Spacer()
-                        if selected == .appearance { LoginToggle() }
-                    }
                     content(selected)
                 }
                 .padding(12)
                 .id(selected)
                 .transition(.opacity)
             }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.04)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.045)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
         }
-    }
-
-    private func sidebarRow(_ sec: Section) -> some View {
-        let on = sec == selected
-        return Button {
-            Haptics.tick()
-            withAnimation(.easeInOut(duration: 0.15)) { selectedRaw = sec.rawValue }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: sec.icon)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 20, height: 20)
-                    .background(sec.color.gradient, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
-                Text(sec.rawValue).font(Theme.sm(on ? .semibold : .regular)).foregroundStyle(on ? Theme.ink : Theme.ink2)
-                Spacer(minLength: 0)
-                trailing(sec)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(on ? 0.10 : (hover == sec ? 0.05 : 0))))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 ? sec : (hover == sec ? nil : hover) }
-    }
-
-    @ViewBuilder private func trailing(_ sec: Section) -> some View {
-        switch sec {
-        case .ai:
-            HStack(spacing: 3) {
-                if ClaudeHookInstaller.isInstalled { Circle().fill(Tint.claude).frame(width: 6, height: 6).help("Claude connected") }
-                if CodexSetup.isInstalled { Circle().fill(Color(white: 0.85)).frame(width: 6, height: 6).help("Codex connected") }
-                if AntigravitySetup.isInstalled { Circle().fill(Tint.antigravity).frame(width: 6, height: 6).help("Antigravity connected") }
-            }
-        case .updates:
-            Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                .font(Theme.sm()).foregroundStyle(Theme.ink3)
-        case .companion:
-            if Companion.shared.enabled { Circle().fill(Tint.update).frame(width: 6, height: 6) }
-        default: EmptyView()
+        .onAppear {
+            claudeInstalled = ClaudeHookInstaller.isInstalled
+            codexInstalled = CodexSetup.isInstalled
+            agyInstalled = AntigravitySetup.isInstalled
         }
     }
 
     @ViewBuilder private func content(_ sec: Section) -> some View {
         switch sec {
-        case .appearance: AppearanceRow()
-        case .companion: VStack(alignment: .leading, spacing: 14) { CompanionRow(); AmbientRow() }
-        case .music: MusicExtrasRow()
-        case .feedback: HapticsRow(); FeedbackRow()
+        case .appearance:
+            HStack {
+                Text("Appearance").font(Theme.md(.semibold))
+                Spacer()
+                LoginToggle()
+            }
+            AppearanceRow()
+        case .companion:
+            VStack(alignment: .leading, spacing: 14) { CompanionRow(); AmbientRow() }
+        case .music:
+            MusicExtrasRow()
+        case .feedback:
+            HapticsRow(); FeedbackRow()
         case .ai:
-            ClaudeSetupRow(); PlanLimitsRow(); ApprovalLogRow()
+            aiSection
+        case .updates:
+            UpdatesRow(); TourRow()
+        }
+    }
+
+    private var aiSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // 3 Side-by-Side Agent Cards
+            HStack(spacing: 8) {
+                agentCard(
+                    title: "Claude Code",
+                    color: Tint.claude,
+                    desc: "Hooks, Allow / Deny & 5h/7d plan limits.",
+                    installed: claudeInstalled
+                ) {
+                    do {
+                        if claudeInstalled { try ClaudeHookInstaller.uninstall() } else { try ClaudeHookInstaller.install() }
+                        claudeInstalled = ClaudeHookInstaller.isInstalled; aiError = nil
+                    } catch { aiError = error.localizedDescription }
+                }
+                agentCard(
+                    title: "Codex CLI",
+                    color: .white,
+                    desc: "Hooks in ~/.codex & rate-limit rings.",
+                    installed: codexInstalled
+                ) {
+                    do {
+                        if codexInstalled { try CodexSetup.uninstall() } else { try CodexSetup.install() }
+                        codexInstalled = CodexSetup.isInstalled; aiError = nil
+                    } catch { aiError = error.localizedDescription }
+                }
+                agentCard(
+                    title: "Antigravity",
+                    color: Tint.antigravity,
+                    desc: "Auto-mode questions, quotas & sessions.",
+                    installed: agyInstalled
+                ) {
+                    do {
+                        if agyInstalled { try AntigravitySetup.uninstall() } else { try AntigravitySetup.install() }
+                        agyInstalled = AntigravitySetup.isInstalled; aiError = nil
+                    } catch { aiError = error.localizedDescription }
+                }
+            }
+            if let err = aiError {
+                Text(err).font(.system(size: 11)).foregroundStyle(Theme.orange)
+            }
+            if agyInstalled {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Antigravity command & edit prompts").font(.system(size: 12, weight: .semibold))
+                        Text("Off in Auto mode; unsandboxed commands still prompt in the island")
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.ink3)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $agyPromptForTools).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.05)))
+            }
             Divider().overlay(Theme.hairline)
-            CodexSetupRow()
-            Divider().overlay(Theme.hairline)
-            AntigravitySetupRow()
+            PlanLimitsRow()
+            ApprovalLogRow()
             Divider().overlay(Theme.hairline)
             ReplyTestRow()
-        case .updates: UpdatesRow(); TourRow()
         }
+    }
+
+    private func agentCard(title: String, color: Color, desc: String, installed: Bool, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .bold)).foregroundStyle(color).lineLimit(1)
+                Spacer(minLength: 4)
+                Circle().fill(installed ? Theme.green : Color.white.opacity(0.22)).frame(width: 7, height: 7)
+            }
+            Text(desc).font(.system(size: 10.5)).foregroundStyle(Theme.ink2).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 2)
+            Button(action: action) {
+                Text(installed ? "Remove" : "Set Up")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(installed ? Color.white.opacity(0.09) : color))
+                    .foregroundStyle(installed ? Theme.ink : (color.isLight ? .black : .white))
+            }
+            .buttonStyle(PressableStyle())
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+        .background(GlassTile(tint: installed ? color : nil, radius: 12))
     }
 }
 
