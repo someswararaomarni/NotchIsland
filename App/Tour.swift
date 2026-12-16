@@ -61,6 +61,13 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.8", [
+            ("arrow.down.circle.fill", "Better downloads", "Real progress and time left for Safari, real file names for Chrome, and Add to Vault when done."),
+            ("tray.full.fill", "Vault: select several", "Select all, drag many files at once, or delete them together."),
+            ("cursorarrow.motionlines", "Calmer island", "Opens only when you rest on it or pull down on it, stays centred on the notch, and lets menu-bar icons beside it work."),
+            ("rectangle.stack", "Swipe between cards", "Sideways swipes on the music card now move between cards when several are running."),
+            ("sparkles", "Antigravity", "Multi-part questions open in Antigravity, and each session shows its conversation title."),
+        ]),
         ("1.4.7", [
             ("music.note", "Accurate Now Playing tab matching", "An unrelated paused browser tab no longer overwrites the title, artwork, or controls of the tab actually playing."),
             ("sparkles", "Antigravity sandbox-bypass prompts", "Unsandboxed commands now surface in NotchIsland with Allow / Deny / Ask in app even in Auto mode."),
