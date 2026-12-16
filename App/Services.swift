@@ -407,19 +407,27 @@ final class MusicController: ObservableObject {
                 if b == nil && (canVerify || !n.playing) { sysInfo = nil }
             }
             if let n = sysInfo, !n.title.isEmpty {
-                let appName = b?.site.rawValue
-                    ?? NSRunningApplication(processIdentifier: n.pid)?.localizedName
-                    ?? "Now Playing"
                 let hint = BrowserMedia.blocked.first.map { BrowserMedia.enableHint(for: $0) }
                 // OTT sites (Netflix, Prime, Hotstar) give macOS only a generic title and the browser icon:
                 // use the title read from the page, and drop the browser icon as artwork.
+                let norm = { (x: String) in x.lowercased().filter { $0.isLetter || $0.isNumber } }
+                let titleMismatch = b.map { pb in
+                    let a = norm(n.title), c = norm(pb.title)
+                    return !(a.isEmpty || c.isEmpty || a.contains(c) || c.contains(a))
+                } ?? false
+                // If macOS Now Playing is actively playing, never let an unrelated paused tab overwrite it.
+                if let pb = b, n.playing, !pb.playing, titleMismatch {
+                    b = nil
+                }
+                let appName = b?.site.rawValue
+                    ?? NSRunningApplication(processIdentifier: n.pid)?.localizedName
+                    ?? "Now Playing"
                 let ott = b.map { [.netflix, .prime, .hotstar].contains($0.site) } ?? false
                 let pageTitle = b?.title ?? ""
-                // The page is the truth when macOS's Now Playing is stale (a closed tab, another site playing).
-                let norm = { (x: String) in x.lowercased().filter { $0.isLetter || $0.isNumber } }
                 let mismatch = b.map { pb in
                     let a = norm(n.title), c = norm(pb.title)
-                    return !(a.isEmpty || c.isEmpty || a.contains(c) || c.contains(a)) || (pb.playing != n.playing)
+                    let diffTitle = !(a.isEmpty || c.isEmpty || a.contains(c) || c.contains(a))
+                    return pb.playing && (diffTitle || !n.playing)
                 } ?? false
                 let usepage = b != nil && !pageTitle.isEmpty && (ott || n.title == b?.site.rawValue || mismatch)
                 DispatchQueue.main.async {

@@ -78,8 +78,9 @@ enum BrowserMedia {
     return [t,a,v.paused?'paused':'playing',v.currentTime,isFinite(v.duration)?v.duration:0,art,ad].join('\(sep)');})()
     """
 
-    /// Finds the best media tab (a playing one first) across running browsers. Call off the main thread.
+    /// Finds the best media tab (a playing one matching preferTitle first) across running browsers. Call off the main thread.
     static func poll(prefer preferTitle: String? = nil) -> State? {
+        var playingFallback: State?
         var fallback: State?
         var titleMatch: State?
         for b in browsers where isRunning(b.bundle) {
@@ -97,13 +98,19 @@ enum BrowserMedia {
                 let s = State(browser: b, tabKey: key, site: site, title: title, artist: artist, playing: p[2] == "playing",
                               position: Double(p[3]) ?? 0, duration: Double(p[4]) ?? 0,
                               artwork: URL(string: p[5]), adShowing: p[6] == "1")
-                if s.playing { return s }
-                if let t = preferTitle, !t.isEmpty, titleMatch == nil,
-                   s.title.localizedCaseInsensitiveContains(t) || t.localizedCaseInsensitiveContains(s.title) { titleMatch = s }
-                if fallback == nil { fallback = s }
+                let matchesPrefer = preferTitle.map { t in
+                    !t.isEmpty && (s.title.localizedCaseInsensitiveContains(t) || t.localizedCaseInsensitiveContains(s.title))
+                } ?? false
+                if s.playing {
+                    if matchesPrefer { return s }
+                    if playingFallback == nil { playingFallback = s }
+                } else {
+                    if matchesPrefer, titleMatch == nil { titleMatch = s }
+                    if fallback == nil { fallback = s }
+                }
             }
         }
-        return titleMatch ?? fallback
+        return playingFallback ?? titleMatch ?? fallback
     }
 
     enum Command { case toggle, next, previous, back10, forward10, skipAd, skipIntro }
