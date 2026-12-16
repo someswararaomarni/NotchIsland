@@ -61,6 +61,10 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.7", [
+            ("music.note", "Accurate Now Playing tab matching", "An unrelated paused browser tab no longer overwrites the title, artwork, or controls of the tab actually playing."),
+            ("sparkles", "Antigravity sandbox-bypass prompts", "Unsandboxed commands now surface in NotchIsland with Allow / Deny / Ask in app even in Auto mode."),
+        ]),
         ("1.4.6", [
             ("arrow.down.circle.fill", "Refined Download card", "File-type icon, live download speed, elapsed time, and Quick Look preview when done."),
             ("battery.25", "Refined Low Battery alert", "Battery ring, time left, live wattage, and one-click Dim display."),
