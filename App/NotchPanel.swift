@@ -300,7 +300,7 @@ final class NotchPanel: NSPanel {
     private func resize(expanded: Bool) {
         // Keep the window at expanded size while open; shrink after the collapse animation.
         let size = expanded ? CGSize(width: NotchGeometry.expandedSize.width, height: NotchGeometry.expandedSize.height + IslandView.liveStripHeight)
-                            : CGSize(width: geometry.collapsedSize.width + 90, height: geometry.collapsedSize.height)
+                            : CGSize(width: geometry.collapsedSize.width + 200, height: geometry.collapsedSize.height)
         let sf = geometry.screen.frame
         let frame = NSRect(x: sf.midX - size.width / 2, y: sf.maxY - size.height,
                            width: size.width, height: size.height)
@@ -322,6 +322,15 @@ final class DropHostingView: NSHostingView<AnyView> {
     /// The island is never the active app, so take the very first click/drag (timeline scrubbing, sliders).
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var ours = false
+
+    /// Closed island: clicks/hovers beside the visible pill go to the menu-bar icons under it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let panel, !panel.state.expanded, !panel.state.dropping, IslandView.pillWidth > 0 {
+            let half = IslandView.pillWidth / 2
+            if abs(point.x - bounds.midX) > half { return nil }
+        }
+        return super.hitTest(point)
+    }
 
     private func urls(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []

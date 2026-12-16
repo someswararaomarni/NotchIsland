@@ -208,6 +208,8 @@ struct IslandView: View {
     }
 
     static let liveStripHeight: CGFloat = 38
+    /// Current width of the visible island, so the window can let clicks beside it through to menu-bar icons.
+    static var pillWidth: CGFloat = 0
 
     private var size: CGSize {
         if state.dropping && !state.expanded { return CGSize(width: 440, height: geometry.notchHeight + 96) }
@@ -289,6 +291,8 @@ struct IslandView: View {
         }
         .foregroundStyle(Theme.ink)
         .animation(Motion.morph, value: size)
+        .onAppear { IslandView.pillWidth = size.width }
+        .onChange(of: size) { _, s in IslandView.pillWidth = s.width }
         .onHover { inside in
             collapseWork?.cancel()
             openWork?.cancel()
