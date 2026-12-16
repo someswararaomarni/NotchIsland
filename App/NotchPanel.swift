@@ -225,8 +225,10 @@ final class NotchPanel: NSPanel {
             return true
         }
         // Swipe sideways over the music player → next / previous track.
+        // In Now with several cards, sideways swipes flip cards instead (track swipe stays on the Music page).
+        let stacked = state.route == .now && NowStack.items.count > 1
         let musicShown = state.route == .detail(.music) ||
-            (state.route == .now && state.nowContent(live: ActivityCenter.shared, music: MusicController.shared) == .music)
+            (!stacked && state.route == .now && state.nowContent(live: ActivityCenter.shared, music: MusicController.shared) == .music)
         if musicShown, e.hasPreciseScrollingDeltas, abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) {
             swipeAcc += e.scrollingDeltaX
             if abs(swipeAcc) > 45, Date().timeIntervalSince(lastWheel) > 0.5 {
