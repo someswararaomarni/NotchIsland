@@ -180,6 +180,7 @@ final class NotchPanel: NSPanel {
         return false
     }
     private var gestureAcc: CGFloat = 0
+    private var gestureStartedHere = false
     private var swipeAcc: CGFloat = 0
     private var gesturesOn: Bool { UserDefaults.standard.object(forKey: "notchGestures") as? Bool ?? true }
 
@@ -213,8 +214,14 @@ final class NotchPanel: NSPanel {
         let fingersDown = e.isDirectionInvertedFromDevice ? e.scrollingDeltaY : -e.scrollingDeltaY   // + = fingers moving down
         let scale: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
         if !state.expanded {
+            // Only a deliberate two-finger pull that starts on the island opens it: ignore momentum from
+            // scrolling a page underneath and passes that drift in from the menu bar.
+            guard e.momentumPhase.isEmpty else { return true }
+            if e.phase == .began || e.phase == .mayBegin { gestureStartedHere = true }
+            if e.phase == .ended || e.phase == .cancelled { gestureStartedHere = false; gestureAcc = 0; return true }
+            guard gestureStartedHere || !e.hasPreciseScrollingDeltas else { return true }
             gestureAcc += fingersDown * scale
-            if gestureAcc > 18 { gestureAcc = 0; state.setExpanded(true) }
+            if gestureAcc > 40 { gestureAcc = 0; gestureStartedHere = false; state.setExpanded(true) }
             return true
         }
         // Swipe sideways over the music player → next / previous track.

@@ -51,6 +51,8 @@ final class Ambient: NSObject, ObservableObject, CLLocationManagerDelegate {
         let end = Calendar.current.startOfDay(for: now).addingTimeInterval(86400)
         return cal.events
             .filter { !$0.isAllDay && $0.endDate > now && $0.startDate < end && !cal.isDone($0) }
+            // Long events that started a while ago aren't "next" anymore: don't keep saying "started 94m ago".
+            .filter { $0.startDate > now.addingTimeInterval(-15 * 60) }
             .filter { !onlyCalls || CalendarStore.joinURL($0) != nil }
             .min { $0.startDate < $1.startDate }
     }

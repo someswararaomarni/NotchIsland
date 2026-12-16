@@ -177,6 +177,7 @@ struct IslandView: View {
     @ObservedObject var music = MusicController.shared
     @ObservedObject var tint = Tint.shared
     @State private var collapseWork: DispatchWorkItem?
+    @State private var openWork: DispatchWorkItem?
     @State private var breathe = false
     @Namespace private var artNS
 
@@ -290,8 +291,13 @@ struct IslandView: View {
         .animation(Motion.morph, value: size)
         .onHover { inside in
             collapseWork?.cancel()
+            openWork?.cancel()
             if inside {
-                state.setExpanded(true)
+                guard !state.expanded else { return }
+                // Hover intent: only open if the pointer rests on the island, not when it passes by on the way to menu-bar icons.
+                let work = DispatchWorkItem { state.setExpanded(true) }
+                openWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
             } else {
                 // Debug: NI_PIN=1 keeps the island open (for screenshots).
                 guard ProcessInfo.processInfo.environment["NI_PIN"] == nil else { return }
