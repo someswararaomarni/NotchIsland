@@ -201,7 +201,7 @@ final class AntigravityWatcher {
                 LiveActivity(id: id, kind: .agent, title: "Antigravity", subtitle: displaySub,
                              icon: "sparkles", color: Tint.antigravity, appBundleID: AntigravityDaemon.bundleID)
             a.finished = false
-            if a.subtitle.isEmpty || a.subtitle == "Working" { a.subtitle = displaySub }
+            if a.subtitle.isEmpty || a.subtitle == "Working" || a.subtitle == "Antigravity" { a.subtitle = displaySub }
             if a.prompt == nil, !c.summary.isEmpty, c.summary != c.title {
                 a.prompt = c.summary.replacingOccurrences(of: "\n", with: " ")
             }
@@ -335,6 +335,19 @@ enum AntigravityHookMapper {
             let center = ActivityCenter.shared
             let id = activityID(json)
             var a = baseActivity(json)
+            // Several questions or multi-select can't be answered with one tap: let Antigravity show its own form
+            // right away (don't hold the hook), and show a heads-up card with Open in Antigravity.
+            let qs = args["questions"] as? [[String: Any]] ?? []
+            if qs.count > 1 || (qs.first?["is_multi_select"] as? Bool) == true || opts.isEmpty {
+                a.needsInput = true
+                a.permissionPending = false
+                a.finished = false
+                a.approval = nil
+                a.detail = (qText ?? "Antigravity has a question") + (qs.count > 1 ? " (+\(qs.count - 1) more)" : "")
+                center.upsert(a)
+                respond(Data("{\"decision\":\"allow\"}".utf8))
+                return
+            }
             a.needsInput = true
             a.permissionPending = true
             a.finished = false
