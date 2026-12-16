@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.7</title>
+      <pubDate>Wed, 16 Dec 2026 15:02:45 +0000</pubDate>
+      <sparkle:version>202612162028</sparkle:version>
+      <sparkle:shortVersionString>1.4.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.7</h3><ul><li><b>Accurate Now Playing tab matching:</b> an unrelated paused browser tab no longer overwrites the title, artwork, or controls of the tab actually playing.</li><li><b>Antigravity sandbox-bypass prompts:</b> unsandboxed commands now surface in NotchIsland with Allow / Deny / Ask in app even in Auto mode.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.7/NotchIsland-1.4.7.zip" type="application/octet-stream" sparkle:edSignature="FLuaPAfJW/yaQZ5kDqYLGiJA4mB8PWpom8+qVaN4L8kA5gr22lJ+YOIKTmRt85HgrOjHktYzPgfCwwpc7q02Cw==" length="6930315" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.6</title>
       <pubDate>Tue, 15 Dec 2026 08:03:58 +0000</pubDate>
       <sparkle:version>202612151329</sparkle:version>
