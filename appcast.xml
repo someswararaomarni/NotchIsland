@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.8</title>
+      <pubDate>Wed, 16 Dec 2026 17:53:25 +0000</pubDate>
+      <sparkle:version>202612162321</sparkle:version>
+      <sparkle:shortVersionString>1.4.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.8</h3><ul><li><b>Better downloads:</b> real progress and time left for Safari, real file names for Chrome, and Add to Vault when done.</li><li><b>Vault:</b> select all, drag many files at once, or delete them together.</li><li><b>Calmer island:</b> opens only when you rest on it or pull down on it, stays centred on the notch, and menu-bar icons beside it work.</li><li><b>Swipe between cards:</b> sideways swipes on the music card move between cards when several are running.</li><li><b>Antigravity:</b> multi-part questions open in Antigravity; each session shows its conversation title.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.8/NotchIsland-1.4.8.zip" type="application/octet-stream" sparkle:edSignature="fsE0NMJKmPFQj7nRIzxOdywaCzZ2FS3OBJSsDM1qOO8VQEXUNFOssqKQVYzCV/HUWQSD3THCSNCaE00qpwARDg==" length="6983115" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.7</title>
       <pubDate>Wed, 16 Dec 2026 15:02:45 +0000</pubDate>
       <sparkle:version>202612162028</sparkle:version>
