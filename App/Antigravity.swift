@@ -363,8 +363,10 @@ enum AntigravityHookMapper {
             return
         }
 
-        // In Auto mode (default), commands & edits run immediately without nagging; opt-in via Settings › AI.
-        guard AntigravitySetup.promptForTools, needsApproval(tool) else {
+        // In Auto mode (default), sandboxed commands & edits run quietly; always surface BypassSandbox commands (or all tools if opted in).
+        let args = tc["args"] as? [String: Any] ?? [:]
+        let needsSandboxApproval = tool == "run_command" && ((args["BypassSandbox"] as? Bool) == true)
+        guard (AntigravitySetup.promptForTools && needsApproval(tool)) || needsSandboxApproval else {
             handle(json)
             respond(Data("{\"decision\":\"allow\"}".utf8))
             return
