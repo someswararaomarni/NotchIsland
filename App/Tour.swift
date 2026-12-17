@@ -61,6 +61,12 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.4.9", [
+            ("sparkles", "Liquid Obsidian polish", "Specular glass rims, tapered bottom glow, tactile 3-per-row Hub tiles with hover keycaps, and a live status pill + 1-click Settings in the top bar."),
+            ("slider.horizontal.3", "Bento Deck Controls", "Asymmetric Controls with inline Keep Awake durations (30m · 1h · 2h · ∞), At Login toggle, and Mirror/Extend pill."),
+            ("gearshape.fill", "Spacious Top-Pill Settings", "Full-width top pill bar with 3 side-by-side AI agent cards (Claude, Codex, and Antigravity)."),
+            ("music.note", "Polished Now Playing", "Glass-rimmed artwork with playing halo, pill-styled Lyrics chip, and tactile Play/Pause ring."),
+        ]),
         ("1.4.8", [
             ("arrow.down.circle.fill", "Better downloads", "Real progress and time left for Safari, real file names for Chrome, and Add to Vault when done."),
             ("tray.full.fill", "Vault: select several", "Select all, drag many files at once, or delete them together."),
