@@ -230,7 +230,10 @@ struct IslandView: View {
     }
 
     private var island: some View {
-        ZStack(alignment: .top) {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 15,
+                                           bottomTrailingRadius: state.expanded ? 28 : 15,
+                                           style: .continuous)
+        return ZStack(alignment: .top) {
             if state.dropping && !state.expanded {
                 VaultDropZone(notchHeight: geometry.notchHeight)
                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
@@ -251,41 +254,52 @@ struct IslandView: View {
             ZStack {
                 Color.black
                 if state.expanded {
-                    // Frosted glass with the adaptive tint washing up from the bottom edge.
+                    // Liquid Obsidian glass with soft adaptive tint wash from the bottom edge.
                     if appearance.surface == .frosted {
-                        Rectangle().fill(.ultraThinMaterial).opacity(0.75)
-                        Color.black.opacity(0.40)
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.72)
+                        Color.black.opacity(0.42)
                     } else {
-                        Rectangle().fill(.ultraThinMaterial).opacity(0.25)
-                        Color.black.opacity(0.30)
-                        LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .bottom, endPoint: .center)
+                        Rectangle().fill(.ultraThinMaterial).opacity(0.24)
+                        Color.black.opacity(0.32)
+                        LinearGradient(colors: [.white.opacity(0.05), .clear], startPoint: .bottom, endPoint: .center)
                     }
-                    LinearGradient(colors: [.clear, tint.color.opacity(0.10), tint.color.opacity(0.22)],
-                                   startPoint: .top, endPoint: .bottom)
+                    RadialGradient(colors: [tint.color.opacity(0.22), tint.color.opacity(0.06), .clear],
+                                   center: .init(x: 0.5, y: 1.15), startRadius: 10, endRadius: 340)
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.18))  // keeps the notch area solid
                 }
             }
         }
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 28 : 14,
-                                          bottomTrailingRadius: state.expanded ? 28 : 14,
-                                          style: .continuous))
+        .clipShape(shape)
+        .overlay {
+            // Specular edge rim: keeps the island crisp against both dark and light wallpapers.
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: state.expanded
+                        ? [Color.white.opacity(0.14), Color.white.opacity(0.06), tint.color.opacity(0.32)]
+                        : [Color.white.opacity(0.12), isActive ? tint.color.opacity(0.38) : Color.white.opacity(0.10)],
+                    startPoint: .top, endPoint: .bottom),
+                lineWidth: state.expanded ? 1 : 0.5
+            )
+            .allowsHitTesting(false)
+        }
         .overlay(alignment: .bottom) {
-            // Design C: a glowing accent line along the bottom edge (open island always; closed when active).
+            // Tapered diffused light bar along the bottom edge.
             if state.expanded || isActive {
                 Capsule()
-                    .fill(tint.color)
-                    .frame(width: max(0, size.width - 48), height: 2)
-                    .shadow(color: tint.color, radius: 5)
+                    .fill(LinearGradient(colors: [.clear, tint.color.opacity(0.95), .clear],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(0, size.width - 56), height: state.expanded ? 2 : 1.5)
+                    .shadow(color: tint.color.opacity(0.85), radius: state.expanded ? 7 : 5)
                     .opacity(audioLevels.active ? Double(0.55 + 0.45 * audioLevels.bass) : (breathe ? 0.95 : 0.6))
-                    .shadow(color: tint.color.opacity(audioLevels.active ? Double(audioLevels.bass) : 0), radius: 10)
+                    .shadow(color: tint.color.opacity(audioLevels.active ? Double(audioLevels.bass) : 0), radius: 12)
                     .padding(.bottom, 0.5)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
         }
-        .shadow(color: state.expanded ? .black.opacity(0.5)
-                                      : tint.color.opacity(isActive ? (breathe ? 0.45 : 0.22) : 0),
-                radius: state.expanded ? 18 : (breathe ? 12 : 8), y: state.expanded ? 8 : 5)
+        .shadow(color: state.expanded ? .black.opacity(0.62)
+                                      : tint.color.opacity(isActive ? (breathe ? 0.42 : 0.20) : 0),
+                radius: state.expanded ? 22 : (breathe ? 12 : 8), y: state.expanded ? 10 : 5)
         .onAppear {
             withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { breathe = true }
         }

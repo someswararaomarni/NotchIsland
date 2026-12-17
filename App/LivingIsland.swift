@@ -173,6 +173,15 @@ struct TopBar: View {
     var hasNow: Bool
     @EnvironmentObject var state: IslandState
     @ObservedObject var live = ActivityCenter.shared
+    @ObservedObject var music = MusicController.shared
+
+    private var liveBadge: (text: String, color: Color)? {
+        if let a = live.top, !a.finished {
+            return (a.title.components(separatedBy: " ").first ?? a.title, a.needsInput ? Theme.orange : a.color)
+        }
+        if music.playing { return (music.app.isEmpty ? "Playing" : music.app, Tint.shared.color) }
+        return nil
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -190,6 +199,20 @@ struct TopBar: View {
                     Text("+\(live.activities.count - 1)").font(.system(size: 10, weight: .bold))
                         .padding(.horizontal, 6).frame(height: 16)
                         .background(Capsule().fill(.white.opacity(0.12)))
+                }
+                if route == .hub, let badge = liveBadge {
+                    Button { Haptics.tick(); withAnimation(Motion.morph) { state.route = .now } } label: {
+                        HStack(spacing: 5) {
+                            PulseDot(color: badge.color)
+                            Text(badge.text).font(.system(size: 10.5, weight: .semibold)).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .background(Capsule().fill(badge.color.opacity(0.15)))
+                        .overlay(Capsule().strokeBorder(badge.color.opacity(0.35), lineWidth: 0.5))
+                        .foregroundStyle(Theme.ink)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .help("Jump to Now")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,6 +234,17 @@ struct TopBar: View {
                     }
                     .buttonStyle(PlainIconStyle())
                     .help("Now")
+                }
+                if !(route == .detail(.controls) && ControlsNav.shared.settings) {
+                    Button {
+                        Haptics.tick()
+                        ControlsNav.shared.settings = true
+                        withAnimation(Motion.morph) { state.route = .detail(.controls) }
+                    } label: {
+                        Image(systemName: "gearshape.fill").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .buttonStyle(PlainIconStyle())
+                    .help("Settings")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -586,12 +620,16 @@ struct NowMusic: View {
 
     private var player: some View {
         HStack(alignment: .top, spacing: 16) {
-            Artwork(url: music.artworkURL, size: 148, radius: 14, site: music.site)
+            Artwork(url: music.artworkURL, size: 148, radius: 15, site: music.site)
                 .id(swipe.token)
                 .transition(.asymmetric(insertion: .move(edge: swipe.direction >= 0 ? .trailing : .leading).combined(with: .opacity),
                                         removal: .move(edge: swipe.direction >= 0 ? .leading : .trailing).combined(with: .opacity)))
                 .matchedGeometryEffect(id: "art", in: artNS)
-                .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.26), .white.opacity(0.06)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
+                .shadow(color: music.playing ? tint.color.opacity(0.32) : .clear, radius: 18, y: 4)
+                .shadow(color: .black.opacity(0.55), radius: 14, y: 7)
                 .scaleEffect(music.playing ? 1 : 0.95)
                 .animation(.spring(response: 0.45, dampingFraction: 0.7), value: music.playing)
             VStack(alignment: .leading, spacing: 0) {
@@ -602,10 +640,13 @@ struct NowMusic: View {
                     Text(source).font(Theme.sm()).foregroundStyle(Theme.ink2).lineLimit(1)
                     Spacer()
                     Button { Haptics.tick(); withAnimation(Motion.content) { lyrics.showing.toggle() } } label: {
-                        Label("Lyrics", systemImage: "quote.bubble.fill").font(Theme.sm(.semibold))
+                        Label("Lyrics", systemImage: "quote.bubble.fill").font(.system(size: 10.5, weight: .semibold))
+                            .padding(.horizontal, 8).frame(height: 20)
+                            .background(Capsule().fill(lyrics.showing ? tint.color.opacity(0.22) : Color.white.opacity(0.08)))
+                            .overlay(Capsule().strokeBorder(lyrics.showing ? tint.color.opacity(0.5) : Color.white.opacity(0.10), lineWidth: 0.5))
                             .foregroundStyle(lyrics.showing ? tint.color : Theme.ink2)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     SourceLinks()
                 }
                 if lyrics.showing {
@@ -633,8 +674,9 @@ struct NowMusic: View {
                             .contentTransition(.symbolEffect(.replace))
                             .frame(width: 40, height: 40)
                             .background(Circle().fill(tint.color))
+                            .overlay(Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 1))
                             .foregroundStyle(tint.onAccent)
-                            .shadow(color: tint.color.opacity(0.45), radius: 8, y: 2)
+                            .shadow(color: tint.color.opacity(0.5), radius: 10, y: 3)
                     }
                     .buttonStyle(PressableStyle())
                     Spacer()
@@ -977,11 +1019,15 @@ struct ToolTileView: View {
         }
     }
 
+    @ObservedObject private var liveCenter = ActivityCenter.shared
+    @State private var hovering = false
+
     /// Tiles with something live get the accent outline (design C).
     private var live: Bool {
         switch page {
         case .music: return music.playing
         case .focus: return pomo.isActive
+        case .ai: return liveCenter.activities.contains { $0.kind == .agent && !$0.finished }
         case .notifications: return NotificationStore.shared.total > 0
         case .updates: return Updater.shared.available != nil
         case .shortcuts: return shortcuts.running != nil
@@ -1052,10 +1098,20 @@ struct ToolTileView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: t.icon).font(.system(size: 9.5, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(c))
-                    Text(t.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        .frame(width: 21, height: 21)
+                        .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(c.gradient))
+                        .shadow(color: c.opacity(live ? 0.55 : 0.30), radius: 6, y: 1)
+                    Text(t.title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
                     Spacer(minLength: 4)
+                    if hovering && index < 9 {
+                        Text("\(index + 1)")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .frame(width: 17, height: 17)
+                            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Color.white.opacity(0.11)))
+                            .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+                            .transition(.opacity)
+                    }
                     accessory(c)
                 }
                 Spacer(minLength: 6)
@@ -1063,11 +1119,26 @@ struct ToolTileView: View {
             }
             .padding(.horizontal, 11).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: compact ? 80 : 92, maxHeight: compact ? 80 : 92, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.white.opacity(live ? 0.075 : 0.045)))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Color.white.opacity(live ? 0.12 : 0.06), lineWidth: 0.5))
-            .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: live
+                            ? [c.opacity(0.16), Color.white.opacity(0.035)]
+                            : [Color.white.opacity(hovering ? 0.095 : 0.075), Color.white.opacity(0.03)],
+                        startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(LinearGradient(
+                        colors: live
+                            ? [c.opacity(0.55), c.opacity(0.12)]
+                            : [Color.white.opacity(hovering ? 0.22 : 0.13), Color.white.opacity(0.03)],
+                        startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(TileStyle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovering = h } }
         .opacity(appeared ? 1 : 0)
         .offset(y: appeared ? 0 : 8)
         .animation(Motion.content.delay(0.035 * Double(index)), value: appeared)
@@ -1282,7 +1353,7 @@ struct AllToolsPage: View {
             .padding(.horizontal, 12).frame(height: 28)
             .background(Capsule().fill(Color.white.opacity(0.07)))
             ScrollView(showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(Array(results.enumerated()), id: \.element) { i, p in
                         ToolTileView(page: p, index: i, appeared: appeared, compact: true) { go(.detail(p)) }
                             .overlay(alignment: .topTrailing) {

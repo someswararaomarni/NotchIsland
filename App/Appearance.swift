@@ -333,18 +333,18 @@ struct GlassTile: View {
         let glass = Appearance.shared.surface == .glass
         ZStack {
             if glass {
-                // Liquid glass: clear body, bright specular top edge
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.13), Color.white.opacity(0.02), Color.white.opacity(0.05)],
+                // Liquid Obsidian glass: subtle specular top sheen over deep translucent body
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.095), Color.white.opacity(0.032), Color.white.opacity(0.045)],
                                           startPoint: .top, endPoint: .bottom))
             } else {
-                // Frosted: milky blur
-                shape.fill(.ultraThinMaterial).opacity(0.75)
-                shape.fill(Color.white.opacity(0.05))
+                // Frosted: soft milky blur
+                shape.fill(.ultraThinMaterial).opacity(0.72)
+                shape.fill(Color.white.opacity(0.045))
             }
-            if let tint { shape.fill(LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
+            if let tint { shape.fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)) }
         }
-        .overlay(shape.strokeBorder(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.18 : 0.7), (tint ?? .white).opacity(0.04)],
-                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .overlay(shape.strokeBorder(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.16 : 0.55), (tint ?? .white).opacity(tint == nil ? 0.04 : 0.12)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 0.75))
     }
 }
 
