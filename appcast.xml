@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.4.9</title>
+      <pubDate>Thu, 17 Dec 2026 05:33:30 +0000</pubDate>
+      <sparkle:version>202612171101</sparkle:version>
+      <sparkle:shortVersionString>1.4.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.4.9</h3><ul><li><b>Liquid Obsidian polish:</b> specular glass rims, tapered bottom glow, tactile 3-per-row Hub tiles with hover keycaps, and a live status pill + 1-click Settings in the top bar.</li><li><b>Bento Deck Controls:</b> inline Keep Awake durations (30m · 1h · 2h · ∞), At Login toggle, and Mirror/Extend pill.</li><li><b>Spacious Top-Pill Settings:</b> full-width top pill navigation with 3 side-by-side AI agent cards (Claude, Codex, and Antigravity).</li><li><b>Polished Now Playing:</b> glass-rimmed artwork with playing halo, pill-styled Lyrics chip, and tactile Play/Pause ring.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.4.9/NotchIsland-1.4.9.zip" type="application/octet-stream" sparkle:edSignature="JY4e0wvooY3ovroZEr5AX5Oz8rovbRpgGEWaqZZKmEtrfT+fFGU99IiiubKCi6T3FIVFJa3h87Zfw/N8NMslDg==" length="7072518" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.8</title>
       <pubDate>Wed, 16 Dec 2026 17:53:25 +0000</pubDate>
       <sparkle:version>202612162321</sparkle:version>
