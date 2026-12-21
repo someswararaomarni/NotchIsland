@@ -496,12 +496,14 @@ struct ClipboardTab: View {
     @AppStorage("quickNote") private var note = ""
     @State private var query = ""
     @State private var filter: ClipKind = .all
+    @State private var pinned: Set<UUID> = []
 
     private var items: [ClipboardHistory.Item] {
-        clip.items.filter { i in
+        let filtered = clip.items.filter { i in
             (filter == .all || i.kind == filter) &&
             (query.isEmpty || (i.text ?? "image").localizedCaseInsensitiveContains(query))
         }
+        return filtered.sorted { (pinned.contains($0.id) ? 0 : 1) < (pinned.contains($1.id) ? 0 : 1) }
     }
     private var previewItem: ClipboardHistory.Item? { ui.previewID.flatMap { id in clip.items.first { $0.id == id } } }
 
@@ -510,15 +512,19 @@ struct ClipboardTab: View {
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.ink3)
-                    TextField("Search copies", text: $query).textFieldStyle(.plain).font(Theme.md(.regular))
+                    TextField("Filter \(clip.items.count) copies…", text: $query).textFieldStyle(.plain).font(Theme.md(.regular))
                 }
-                .padding(.horizontal, 10).frame(height: 28)
-                .background(GlassTile(tint: nil, radius: 8))
+                .padding(.horizontal, 11).frame(height: 26)
+                .background(Capsule().fill(Color.white.opacity(0.075)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 0.5))
                 ForEach(ClipKind.allCases.filter { $0 != .color }, id: \.self) { k in
                     SelectPill(title: k.rawValue, selected: filter == k) { Haptics.tick(); filter = k }
                 }
                 if !clip.items.isEmpty {
-                    Button("Clear") { clip.clear(); ui.previewID = nil }.buttonStyle(SecondaryButtonStyle())
+                    Button("Clear") {
+                        for item in clip.items where !pinned.contains(item.id) { clip.remove(item) }
+                        ui.previewID = nil
+                    }.buttonStyle(SecondaryButtonStyle())
                 }
             }
             if items.isEmpty {
@@ -544,15 +550,18 @@ struct ClipboardTab: View {
     // MARK: Cards
 
     private func card(_ item: ClipboardHistory.Item, index: Int) -> some View {
-        let copied = ui.copiedID == item.id, selected = ui.previewID == item.id
+        let copied = ui.copiedID == item.id, selected = ui.previewID == item.id, isPinned = pinned.contains(item.id)
         return Button { copy(item) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 cardBody(item).padding(.trailing, item.kind == .image ? 0 : 16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                HStack {
+                HStack(spacing: 4) {
+                    if isPinned {
+                        Image(systemName: "star.fill").font(.system(size: 8.5)).foregroundStyle(Theme.orange)
+                    }
                     Text(item.kind == .all ? "" : String(item.kind.rawValue.dropLast(item.kind == .code || item.kind == .text ? 0 : 1)))
                         .font(.system(size: 9, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.1)))
+                        .background(Capsule().fill(Color.white.opacity(0.10)))
                         .foregroundStyle(Theme.ink2)
                     Spacer()
                     Text(copied ? "Copied ✓" : (index < 9 ? "\(index + 1)" : Relative.ago(item.date)))
@@ -562,20 +571,26 @@ struct ClipboardTab: View {
                 .padding(.horizontal, item.kind == .image ? 8 : 0).padding(.bottom, item.kind == .image ? 6 : 0)
             }
             .padding(item.kind == .image ? 0 : 9)
-            .frame(width: 136, height: 96)
-            .background(GlassTile(tint: copied || selected ? Tint.shared.color : nil, radius: 11))
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .frame(width: 142, height: 96)
+            .background(GlassTile(tint: copied || selected ? Tint.shared.color : (isPinned ? Theme.orange : nil), radius: 13))
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             .overlay(alignment: .topTrailing) {
                 Button { Haptics.tick(); withAnimation(Motion.content) { ui.previewID = selected ? nil : item.id } } label: {
                     Image(systemName: selected ? "xmark" : "arrow.up.left.and.arrow.down.right").font(.system(size: 8, weight: .bold))
-                        .frame(width: 18, height: 18).background(RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.45)))
+                        .frame(width: 18, height: 18).background(Circle().fill(Color.black.opacity(0.45)))
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.plain).padding(6).help("Preview (Space)")
             }
         }
         .buttonStyle(TileStyle())
-        .contextMenu { Button("Preview") { ui.previewID = item.id }; Button("Remove") { clip.remove(item) } }
+        .contextMenu {
+            Button(isPinned ? "Unpin" : "Pin") {
+                if isPinned { pinned.remove(item.id) } else { pinned.insert(item.id) }
+            }
+            Button("Preview") { ui.previewID = item.id }
+            Button("Remove") { pinned.remove(item.id); clip.remove(item) }
+        }
     }
 
     @ViewBuilder private func cardBody(_ item: ClipboardHistory.Item) -> some View {

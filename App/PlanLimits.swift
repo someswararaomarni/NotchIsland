@@ -47,9 +47,10 @@ final class PlanLimits: ObservableObject {
         if !force, let u = updated, Date().timeIntervalSince(u) < 120 { return }
         inFlight = true
         if five == nil { state = .loading }
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = Self.fetch()
             DispatchQueue.main.async {
+                guard let self else { return }
                 self.inFlight = false
                 switch result {
                 case .success(let (f, s)):

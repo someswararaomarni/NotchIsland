@@ -9,7 +9,7 @@ Works on MacBooks with a notch and on any external display (where it appears as 
 | | |
 |---|---|
 | **Now playing** | Any media macOS knows about: Spotify, Apple Music, YouTube, YT Music, Netflix, Prime Video, Hotstar, VLC… Artwork, progress you can drag, ±10 s, Skip ad / Skip intro |
-| **Live activities** | Claude Code (with **Allow / Deny** from the island), Codex, downloads, screen recording, focus timer, calls, charging, AirPods, meeting countdowns |
+| **Live activities** | Claude Code (with **Allow / Deny** from the island), Codex, **Antigravity** (live sessions, quotas, interactive questions), downloads, screen recording, focus timer, calls, charging, AirPods, meeting countdowns |
 | **Notifications** | Every app's notifications in one place, grouped by app and by chat |
 | **Calendar** | Your week (iCloud, Google, Outlook…), type an event in plain words, reminders, Join buttons, a countdown before each event |
 | **Capture** | Screenshots (full, area, window) including ones taken with ⌘⇧3/4/5, a mini editor, screen recording up to 4K with system sound and mic |
@@ -76,8 +76,9 @@ Without it, play/pause/next still work through macOS; only the extras need this.
 
 ### Optional integrations
 
-- **Claude Code:** Controls › *Claude Code live activity* › **Set Up**. Adds hooks to `~/.claude/settings.json` (a backup is saved next to it). Shows each step and lets you **Allow / Deny** permission requests from the island. **Remove** undoes it.
-- **Codex CLI:** progress appears automatically from `~/.codex/sessions`. Controls › *Codex live activity* › **Set Up** adds a `notify` line to `~/.codex/config.toml` (backup kept). Codex approvals are answered in the terminal.
+- **Claude Code:** Controls › Settings › **AI** › **Claude Code** › **Set Up**. Adds hooks to `~/.claude/settings.json` (backup kept). Shows each step and lets you **Allow / Deny** permission requests from the island. **Remove** undoes it.
+- **Codex CLI:** progress and rate limits appear automatically from `~/.codex/sessions`. Controls › Settings › **AI** › **Codex CLI** › **Set Up** adds hooks to `~/.codex/hooks.json` (backup kept) so approvals can be answered from the island too.
+- **Antigravity:** running sessions and model quotas sync automatically from Antigravity's local daemon. Controls › Settings › **AI** › **Antigravity** › **Set Up** adds hooks to `~/.gemini/config/hooks.json` (backup kept) for interactive questions and unsandboxed command prompts.
 - **Google Calendar:** add your Google account in System Settings › **Internet Accounts** (with Calendars on), then press **Connect**. NotchIsland never sees your Google password.
 
 ## Using it

@@ -4,20 +4,19 @@ import UniformTypeIdentifiers
 // MARK: - Design tokens (match the approved canvas)
 
 enum Theme {
-    // Design A tokens
-    private static var light: Bool { Appearance.shared.isLight }
-    static var island: Color { light ? Color(red: 0.957, green: 0.957, blue: 0.97) : .black }
-    static var ink: Color { light ? Color(red: 0.11, green: 0.11, blue: 0.13) : Color(red: 0.90, green: 0.90, blue: 0.93) }
-    static var ink2: Color { light ? Color(red: 0.42, green: 0.42, blue: 0.46) : Color(red: 0.59, green: 0.59, blue: 0.62) }
-    static var ink3: Color { light ? Color(red: 0.56, green: 0.56, blue: 0.6) : Color(red: 0.43, green: 0.43, blue: 0.47) }
-    static var chip: Color { light ? .white : Color(red: 0.08, green: 0.08, blue: 0.094) }
-    static var btnSec: Color { light ? Color(red: 0.89, green: 0.89, blue: 0.91) : Color(red: 0.145, green: 0.145, blue: 0.17) }
-    static var surface: Color { light ? .white : Color(red: 0.094, green: 0.094, blue: 0.11) }
-    static var hairline: Color { light ? Color.black.opacity(0.1) : Color(red: 0.165, green: 0.165, blue: 0.185) }
+    // Dark Liquid Glass tokens
+    static let island: Color = .black
+    static let ink = Color(red: 0.92, green: 0.92, blue: 0.95)
+    static let ink2 = Color(red: 0.62, green: 0.62, blue: 0.66)
+    static let ink3 = Color(red: 0.45, green: 0.45, blue: 0.50)
+    static let chip = Color(red: 0.08, green: 0.08, blue: 0.094)
+    static let btnSec = Color(red: 0.145, green: 0.145, blue: 0.17)
+    static let surface = Color(red: 0.094, green: 0.094, blue: 0.11)
+    static let hairline = Color(red: 0.165, green: 0.165, blue: 0.185)
     // Legacy names kept for existing views
-    static var card: Color { light ? Color.black.opacity(0.05) : Color.white.opacity(0.06) }
-    static var cardHi: Color { btnSec }
-    static var secondary: Color { ink2 }
+    static let card = Color.white.opacity(0.06)
+    static let cardHi = btnSec
+    static let secondary = ink2
     static var accent: Color { Tint.shared.color }                       // adaptive accent
     static let green = Color(red: 0.19, green: 0.82, blue: 0.35)
     static let red = Color(red: 1.0, green: 0.31, blue: 0.31)            // #ff5050
@@ -463,7 +462,7 @@ enum AppIcons {
     static func activate(_ bundle: String?) {
         guard let bundle else { return }
         if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first {
-            app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+            app.activate(options: [.activateAllWindows])
         }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
             let cfg = NSWorkspace.OpenConfiguration()
@@ -1418,9 +1417,14 @@ struct VaultTab: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Text("\(vault.files.count) files").font(.system(size: 13, weight: .bold))
-                        Text("· clears in \(Self.format(vault.remaining))")
-                            .font(.system(size: 12)).foregroundStyle(Theme.orange)
+                        Text("\(vault.files.count) \(vault.files.count == 1 ? "file" : "files") · \(Self.totalSize(vault.files))")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Clears in \(Self.format(vault.remaining))")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Theme.orange)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.orange.opacity(0.14)))
+                            .overlay(Capsule().strokeBorder(Theme.orange.opacity(0.32), lineWidth: 0.5))
                         Spacer()
                         if vault.files.count > 1 {
                             if selecting {
@@ -1458,16 +1462,18 @@ struct VaultTab: View {
                             HStack(spacing: 10) {
                                 ForEach(vault.files, id: \.self) { url in
                                     let isOn = selected.contains(url)
-                                    VStack(spacing: 6) {
+                                    VStack(spacing: 4) {
                                         Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                            .resizable().frame(width: 48, height: 48)
-                                        Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(2)
+                                            .resizable().frame(width: 44, height: 44)
+                                        Text(url.lastPathComponent).font(.system(size: 10.5, weight: .medium)).lineLimit(1)
                                             .multilineTextAlignment(.center)
+                                        Text(Self.fileSize(url)).font(.system(size: 9.5)).foregroundStyle(Theme.ink3).monospacedDigit()
                                     }
-                                    .frame(width: 96, height: 104)
-                                    .glass(12)
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(isOn ? Theme.accent : .clear, lineWidth: 2))
+                                    .padding(.horizontal, 6)
+                                    .frame(width: 100, height: 106)
+                                    .background(GlassTile(tint: isOn ? Theme.accent : nil, radius: 13))
+                                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(isOn ? Theme.accent : .clear, lineWidth: 1.5))
                                     .overlay {
                                         // AppKit drag source: drags every selected file at once (SwiftUI's onDrag carries only one).
                                         FileDragSource(urls: { dragURLs(for: url) }, onTap: { tap(url) })
@@ -1485,6 +1491,15 @@ struct VaultTab: View {
                                     }
                                     .onHover { h in QuickLook.shared.hovered = h ? url : (QuickLook.shared.hovered == url ? nil : QuickLook.shared.hovered) }
                                 }
+                                VStack(spacing: 4) {
+                                    Image(systemName: "plus").font(.system(size: 16, weight: .medium))
+                                    Text("Drop more").font(.system(size: 10, weight: .medium))
+                                }
+                                .foregroundStyle(Theme.ink3)
+                                .frame(width: 84, height: 106)
+                                .background(RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5]))
+                                    .foregroundStyle(Color.white.opacity(0.18)))
                             }
                         }
                     }
@@ -1509,6 +1524,16 @@ struct VaultTab: View {
     static func format(_ t: TimeInterval) -> String {
         let m = Int(t) / 60
         return "\(m / 60)h \(m % 60)m"
+    }
+
+    static func fileSize(_ url: URL) -> String {
+        let bytes = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    static func totalSize(_ urls: [URL]) -> String {
+        let sum = urls.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return ByteCountFormatter.string(fromByteCount: sum, countStyle: .file)
     }
 
     @State private var selecting = false
@@ -2067,34 +2092,6 @@ struct LoginToggle: View {
     }
 }
 
-struct ClaudeSetupRow: View {
-    @State private var installed = ClaudeHookInstaller.isInstalled
-    @State private var error: String?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkle")
-                .frame(width: 32, height: 32)
-                .background(Theme.orange.opacity(installed ? 1 : 0.25), in: Circle())
-                .foregroundStyle(installed ? .black : Theme.orange)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Claude Code live activity").font(.system(size: 13, weight: .bold))
-                Text(error ?? (installed ? "Connected: steps and prompts show in the island"
-                                         : "Adds hooks to ~/.claude/settings.json (backup kept)"))
-                    .font(.system(size: 11)).foregroundStyle(error == nil ? Theme.secondary : Theme.red)
-            }
-            Spacer()
-            Button(installed ? "Remove" : "Set Up") {
-                do {
-                    if installed { try ClaudeHookInstaller.uninstall() } else { try ClaudeHookInstaller.install() }
-                    installed = ClaudeHookInstaller.isInstalled; error = nil
-                } catch { self.error = error.localizedDescription }
-            }
-            .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Theme.orange, fg: installed ? .white : .black))
-        }
-    }
-}
-
 struct HapticsRow: View {
     @State private var on = Haptics.enabled
     var body: some View {
@@ -2146,7 +2143,8 @@ struct SelectPill: View {
             }
             .font(Theme.md(.medium))
             .padding(.horizontal, 11).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(selected ? accent.opacity(0.85) : Theme.btnSec))
+            .background(Capsule().fill(selected ? accent.opacity(0.9) : Color.white.opacity(0.075)))
+            .overlay(Capsule().strokeBorder(selected ? accent.opacity(0.5) : Color.white.opacity(0.11), lineWidth: 0.5))
             .foregroundStyle(selected ? (accent.isLight ? .black : .white) : Theme.ink2)
             .animation(.easeOut(duration: 0.15), value: selected)
         }
@@ -2212,27 +2210,41 @@ struct NotificationsTab: View {
         .onChange(of: rows.map(\.id)) { _, ids in if let p = person, !ids.contains(p) { person = nil } }
     }
 
-    /// N13: All / People / Apps, and Clear all.
+    /// macOS 27 Liquid Glass segmented capsule filter + Clear all pill.
     private var filterBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
+        let counts = [rows.count, people.count, other.count]
+        return HStack(spacing: 8) {
+            HStack(spacing: 3) {
                 ForEach(Array(["All", "People", "Apps"].enumerated()), id: \.offset) { i, t in
+                    let on = filter == i
                     Button { Haptics.tick(); withAnimation(Motion.content) { filter = i } } label: {
-                        Text(t).font(.system(size: 11, weight: filter == i ? .semibold : .medium))
-                            .foregroundStyle(filter == i ? Theme.ink : Theme.ink2)
-                            .padding(.horizontal, 10).frame(height: 20)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(filter == i ? 0.14 : 0)))
-                            .contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            Text(t)
+                            if counts[i] > 0 {
+                                Text("\(counts[i])")
+                                    .font(.system(size: 9.5, weight: .bold)).monospacedDigit()
+                                    .opacity(on ? 0.75 : 0.55)
+                            }
+                        }
+                        .font(.system(size: 11, weight: on ? .bold : .medium))
+                        .foregroundStyle(on ? .black : Theme.ink2)
+                        .padding(.horizontal, 10).frame(height: 22)
+                        .background(Capsule().fill(on ? Color.white : Color.clear))
+                        .contentShape(Capsule())
                     }.buttonStyle(.plain)
                 }
             }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.06)))
+            .padding(2.5)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
             Spacer()
             if !rows.isEmpty {
                 Button { Haptics.tick(); withAnimation(Motion.content) { store.clearAll(); person = nil } } label: {
-                    Text("Clear all").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
-                }.buttonStyle(.plain)
+                    Text("Clear all").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.ink2)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Capsule().fill(Color.white.opacity(0.07)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                }.buttonStyle(PressableStyle())
             }
         }
     }
@@ -2698,32 +2710,6 @@ struct ChatGroupView: View {
 }
 
 import ServiceManagement
-
-/// "Open at login" via SMAppService (macOS 13+). Off by default.
-struct LoginItemRow: View {
-    @State private var on = SMAppService.mainApp.status == .enabled
-    @State private var error: String?
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Open at login").font(.system(size: 13, weight: .bold))
-                Text(error ?? "Start NotchIsland automatically when you log in")
-                    .font(.system(size: 11)).foregroundStyle(error == nil ? Theme.secondary : Theme.orange)
-            }
-            Spacer()
-            GlassSwitch(isOn: $on)
-        }
-        .onChange(of: on) { _, v in
-            do {
-                if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                error = nil
-            } catch {
-                self.error = error.localizedDescription
-                on = SMAppService.mainApp.status == .enabled
-            }
-        }
-    }
-}
 
 /// One message as a grey bubble sized to its text; stickers and photos show the picture when the app attached it.
 struct ChatBubble: View {

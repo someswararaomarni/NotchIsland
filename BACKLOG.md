@@ -1,6 +1,6 @@
 # NotchIsland backlog
 
-Last updated: 8 Dec 2026 (after 1.4.1)
+Last updated: 21 Dec 2026 (after 1.4.9)
 
 ## Needs finishing / known issues
 
@@ -17,7 +17,7 @@ Last updated: 8 Dec 2026 (after 1.4.1)
 - **Quick-reason guidance**: Claude decides how to act on it; confirm it keeps working after "Explain first", "Not now" etc.
 - **Plan-limit percentages**: built (opt-in in Settings › Claude plan limits). Not yet confirmed: the usage endpoint's answer format and the Keychain item name were not verified on the dev Mac.
 - **Codex CLI approvals**: tested end to end with real `codex exec` runs (Allow → command ran; "Not now" → Codex skipped it and finished the task). Still to test: answering in Codex's own terminal (card should close) and the island icon (shows the launching app's icon).
-- **Codex limits**: parse rate limits from Codex's session data (not done).
+- **Codex limits**: shipped (`CodexLimits.swift`, shown alongside Claude & Antigravity in AI agents).
 - **Scrolling capture**: `App/ScrollCapture.swift` exists, not wired in (on hold).
 - **Light mode**: removed; some views still have hard-coded white text if it ever returns.
 - **Battery temperature**: not exposed by this Mac's battery; skipped.

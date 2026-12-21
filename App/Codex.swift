@@ -227,32 +227,3 @@ enum CodexSetup {
             .write(to: hooksURL, options: .atomic)
     }
 }
-
-struct CodexSetupRow: View {
-    @State private var installed = CodexSetup.isInstalled
-    @State private var message: String?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "terminal")
-                .frame(width: 32, height: 32)
-                .background(Theme.accent.opacity(installed ? 1 : 0.25), in: Circle())
-                .foregroundStyle(installed ? Tint.shared.onAccent : Theme.accent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Codex live activity").font(.system(size: 13, weight: .bold))
-                Text(message ?? (installed ? "Connected: steps, Allow / Deny and “done” show in the island"
-                                           : CodexSetup.isCodexInstalled ? "Adds hooks to ~/.codex/hooks.json (backup kept)"
-                                                                         : "Install the Codex CLI first; progress shows automatically"))
-                    .font(.system(size: 11)).foregroundStyle(message == nil ? Theme.secondary : Theme.orange).lineLimit(2)
-            }
-            Spacer()
-            Button(installed ? "Remove" : "Set Up") {
-                do {
-                    if installed { try CodexSetup.uninstall() } else { try CodexSetup.install() }
-                    installed = CodexSetup.isInstalled; message = nil
-                } catch { message = error.localizedDescription }
-            }
-            .buttonStyle(PillButtonStyle(fill: installed ? Theme.card : Theme.accent))
-        }
-    }
-}

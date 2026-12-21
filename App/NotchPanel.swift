@@ -171,12 +171,9 @@ final class NotchPanel: NSPanel {
     }
 
     private func handleStackScroll(_ e: NSEvent) -> Bool {
-        let topRow = (contentView?.bounds.height ?? 0) - 40
-        let p = e.locationInWindow
         guard e.momentumPhase.isEmpty else {
             return state.expanded && state.route == .now && NowStack.items.count > 1   // swallow trackpad momentum
         }
-        // Now with several live activities: scrolling anywhere below the top bar (trackpad or mouse wheel) flips the stack.
         return false
     }
     private var gestureAcc: CGFloat = 0

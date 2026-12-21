@@ -1369,69 +1369,6 @@ struct AllToolsPage: View {
     }
 }
 
-// MARK: - Updates
-
-struct UpdatesPageClassic: View {
-    @ObservedObject var u = Updater.shared
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 22) {
-            ZStack {
-                Circle().fill(Theme.accent.opacity(0.15))
-                if u.checking {
-                    ProgressView().controlSize(.large)
-                } else {
-                    Image(systemName: u.available != nil ? "arrow.down.circle.fill" : "checkmark.circle.fill")
-                        .font(.system(size: 44)).foregroundStyle(u.available != nil ? Theme.accent : Theme.green)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-            }
-            .frame(width: 110, height: 110)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(headline).font(.system(size: 18, weight: .bold))
-                Text("You have NotchIsland \(u.version)" + (u.lastChecked.map { " · checked \($0.formatted(.relative(presentation: .named)))" } ?? ""))
-                    .font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                if let notes = u.notes, u.available != nil {
-                    ScrollView(showsIndicators: false) {
-                        Text(notes).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 64)
-                } else if let r = u.lastResult {
-                    Text(r).font(.system(size: 12)).foregroundStyle(r.hasPrefix("Couldn") ? Theme.orange : Theme.green)
-                }
-                Spacer(minLength: 4)
-                HStack(spacing: 8) {
-                    if u.available != nil {
-                        Button { u.checkNow() } label: { Label("Update now", systemImage: "arrow.down.circle.fill") }
-                            .buttonStyle(PillButtonStyle(fill: Theme.accent, height: 32))
-                        Link(destination: URL(string: "https://github.com/someswararaomarni/NotchIsland/releases/latest")!) {
-                            Text("Release notes ↗").font(.system(size: 11, weight: .semibold))
-                        }
-                    } else {
-                        Button { u.checkSilently(force: true) } label: { Label(u.checking ? "Checking…" : "Check now", systemImage: "arrow.clockwise") }
-                            .buttonStyle(PillButtonStyle(fill: Theme.cardHi, height: 32))
-                            .disabled(u.checking)
-                    }
-                    Spacer()
-                    Text("Check automatically").font(.system(size: 11)).foregroundStyle(Theme.secondary)
-                    GlassSwitch(isOn: $u.autoCheck)
-                }
-                Text("Updates keep your settings, data and permissions.")
-                    .font(.system(size: 10)).foregroundStyle(Theme.secondary)
-            }
-        }
-        .onAppear { u.checkSilently() }
-    }
-
-    private var headline: String {
-        if u.checking { return "Checking for updates…" }
-        if let v = u.available { return "NotchIsland \(v) is available" }
-        return "NotchIsland is up to date"
-    }
-}
-
 // MARK: - Focus
 
 struct FocusPage: View {

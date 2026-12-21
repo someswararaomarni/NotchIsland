@@ -226,7 +226,7 @@ struct AIPage: View {
             HStack {
                 cap("Usage")
                 Spacer()
-                Text([s.model.map(AIPageClassic.prettyModel), s.windowMessages > 0 ? "\(s.windowMessages) messages" : nil].compactMap { $0 }.joined(separator: " · "))
+                Text([s.model.map(AIUsage.prettyModel), s.windowMessages > 0 ? "\(s.windowMessages) messages" : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
             }
             if !u.loaded {
