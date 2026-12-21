@@ -61,6 +61,12 @@ enum TourContent {
 
     /// Highlights per version, newest first. Add an entry with each release.
     static let whatsNew: [(version: String, items: [(String, String, String)])] = [
+        ("1.5.0", [
+            ("drop.fill", "macOS 27 Liquid Glass", "Concentric specular capsules and glass rims across Vault, Clipboard, Notifications, Controls, Settings, Hub, and Now Playing."),
+            ("doc.on.clipboard.fill", "Pin in Clipboard", "Pin favourite copies so they stay at the front and survive Clear, with a Liquid Glass filter bar."),
+            ("tray.full.fill", "Smarter Vault", "Shows total and per-file sizes, a tinted expiry pill, and a Drop more tile alongside multi-select drag & delete."),
+            ("bell.badge.fill", "Live Notification Counts", "Concentric capsule filter pills with unread counts for All, People, and Apps."),
+        ]),
         ("1.4.9", [
             ("sparkles", "Liquid Obsidian polish", "Specular glass rims, tapered bottom glow, tactile 3-per-row Hub tiles with hover keycaps, and a live status pill + 1-click Settings in the top bar."),
             ("slider.horizontal.3", "Bento Deck Controls", "Asymmetric Controls with inline Keep Awake durations (30m · 1h · 2h · ∞), At Login toggle, and Mirror/Extend pill."),
