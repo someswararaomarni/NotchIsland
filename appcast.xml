@@ -5,6 +5,15 @@
     <link>https://github.com/someswararaomarni/NotchIsland</link>
     <language>en</language>
     <item>
+      <title>NotchIsland 1.5.0</title>
+      <pubDate>Mon, 21 Dec 2026 10:58:06 +0000</pubDate>
+      <sparkle:version>202612211626</sparkle:version>
+      <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description><![CDATA[<h3>NotchIsland 1.5.0</h3><ul><li><b>macOS 27 Liquid Glass:</b> concentric specular capsules and glass rims across Vault, Clipboard, Notifications, Controls, Settings, Hub, and Now Playing.</li><li><b>Pin in Clipboard:</b> pin favourite copies so they stay at the front and survive Clear, with a Liquid Glass filter bar.</li><li><b>Smarter Vault:</b> shows total and per-file sizes, a tinted expiry pill, and a Drop more tile alongside multi-select drag &amp; delete.</li><li><b>Live Notification Counts:</b> concentric capsule filter pills with unread counts for All, People, and Apps.</li><li><b>Codebase cleanup:</b> removed legacy views and compiler warnings.</li></ul><p>Your settings and permissions stay as they are.</p>]]></description>
+      <enclosure url="https://github.com/someswararaomarni/NotchIsland/releases/download/v1.5.0/NotchIsland-1.5.0.zip" type="application/octet-stream" sparkle:edSignature="SA5tPJ7v1w3daxKGco0O6xYUT+L8fwxxza5+K30UUV9Tzx13MVLvVqNuzzSuUGt9KFdSL2eFLzycuJBhxpjmDg==" length="7120853" />
+    </item>
+    <item>
       <title>NotchIsland 1.4.9</title>
       <pubDate>Thu, 17 Dec 2026 05:33:30 +0000</pubDate>
       <sparkle:version>202612171101</sparkle:version>
